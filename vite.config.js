@@ -3,7 +3,13 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const { API_PROXY_TARGET = 'http://127.0.0.1:8080' } = loadEnv(mode, process.cwd(), 'API_PROXY_')
-  const proxy = { '/api': { target: API_PROXY_TARGET, changeOrigin: true } }
+  // Spring Security는 브라우저가 접속한 호스트로 카카오 리다이렉트 URI를 만든다.
+  const oauthProxy = { target: API_PROXY_TARGET, changeOrigin: false }
+  const proxy = {
+    '/api': { target: API_PROXY_TARGET, changeOrigin: true },
+    '/oauth2/authorization/kakao': oauthProxy,
+    '/login/oauth2/code/kakao': oauthProxy,
+  }
 
   return { plugins: [vue()], server: { proxy }, preview: { proxy } }
 })

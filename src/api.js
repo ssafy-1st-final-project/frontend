@@ -34,6 +34,11 @@ export async function post(path, body) {
   await change('POST', path, body)
 }
 
+export async function postJson(path, body) {
+  const response = await change('POST', path, body)
+  return response.json()
+}
+
 export async function patch(path, body) {
   const response = await change('PATCH', path, body)
   return response.json()

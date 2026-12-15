@@ -113,12 +113,13 @@ button:not(:disabled) { cursor: pointer; }
   height: 50px;
   border: 0;
   border-radius: 12px;
-  background: #f6edaa;
-  color: #574c29;
+  background: #fee500;
+  color: rgb(0 0 0 / 85%);
   font-size: 15px;
   font-weight: 700;
+  text-decoration: none;
 }
-.kakao-button svg { fill: currentColor; }
+.kakao-button svg { fill: #000; }
 
 .board-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 12px 28px; }
 .board-account { display: flex; align-items: center; gap: 10px; }

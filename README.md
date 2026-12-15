@@ -16,7 +16,7 @@ src/
 ├── api.js           백엔드 요청, CSRF 토큰, 공통 오류 처리
 ├── stores/
 │   └── session.js   로그인한 계정 상태와 인증 요청
-├── views/           로그인, 회원가입, 내 보드, 보드 생성, 내 정보 화면
+├── views/           로그인, 닉네임 확인, 회원가입, 내 보드, 보드 생성, 내 정보 화면
 ├── components/      인증 화면 레이아웃, 날짜 범위 선택, 숙소 검색 등 화면 구성 요소
 └── style.css        공통 CSS 변수, 기본 스타일과 기존 화면 스타일
 ```
@@ -34,7 +34,7 @@ npm ci
 npm run dev
 ```
 
-Vite는 브라우저의 `/api` 요청을 기본적으로 `http://127.0.0.1:8080`으로 전달합니다. 백엔드를 Swagger와 함께 8081에서 실행했다면 `frontend/.env.local`에 아래 값을 설정한 뒤 개발 서버를 시작합니다.
+Vite는 브라우저의 `/api` 요청과 카카오 인증 시작·콜백을 기본적으로 `http://127.0.0.1:8080`으로 전달합니다. 백엔드를 Swagger와 함께 8081에서 실행했다면 `frontend/.env.local`에 아래 값을 설정한 뒤 개발 서버를 시작합니다.
 
 ```dotenv
 API_PROXY_TARGET=http://127.0.0.1:8081
@@ -44,7 +44,8 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 
 | 경로 | 동작 |
 | --- | --- |
-| `/login` | 일반 계정으로 로그인합니다. 온보딩을 완료한 세션은 내 보드로 이동합니다. |
+| `/login` | 일반 계정과 카카오 계정으로 로그인합니다. 온보딩을 완료한 세션은 내 보드로 이동합니다. |
+| `/onboarding` | 처음 카카오로 로그인한 사용자가 보드에 표시할 닉네임을 확인합니다. |
 | `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
 | `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
 | `/boards/new` | 새 여행 보드의 입력을 검증합니다. 숙소는 샘플 데이터에서 선택할 수 있으며, 제출 결과는 화면에서 확인합니다. 서버 저장은 연동 예정입니다. |
@@ -56,12 +57,13 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `POST /api/v1/auth/register` | 아이디·비밀번호·닉네임을 JSON으로 전송합니다. |
 | `POST /api/v1/auth/login` | 아이디·비밀번호를 폼 인코딩으로 전송합니다. 로그인 성공 후 세션 정보를 조회합니다. |
 | `GET /api/v1/me` | 로그인 상태, 닉네임과 온보딩 여부를 확인합니다. |
+| `POST /api/v1/me/onboarding` | 첫 카카오 로그인에서 확인한 닉네임을 저장하고, 갱신된 세션 정보를 반영합니다. |
 | `PATCH /api/v1/me` | 닉네임을 저장하고 응답에 담긴 계정 정보를 반영합니다. |
 | `DELETE /api/v1/me` | 일반 계정은 현재 비밀번호를 보냅니다. 카카오 계정은 본문 없이 요청합니다. 성공하면 로그인 화면으로 이동합니다. |
 | `GET /api/v1/me/boards` | 응답의 `items`로 보드 목록을 표시합니다. `404` 응답에는 준비 중 안내를 표시합니다. |
 | `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
 
-현재 프런트엔드는 일반 회원 흐름을 지원합니다. 카카오 로그인 버튼은 준비 중 상태입니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
+카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
 
 ## 빌드와 배포
 
@@ -72,4 +74,4 @@ npm run preview
 
 `npm run build`는 `dist/`에 프로덕션 파일을 생성합니다. `npm run preview`는 빌드 결과를 로컬에서 확인하고 개발 서버와 같은 `/api` 프록시 설정을 사용합니다.
 
-배포 서버는 같은 출처의 `/api`를 백엔드로 전달하고, `/login`, `/signup`, `/boards`, `/boards/new`, `/profile`로 직접 접속하거나 새로고침할 때 앱의 `index.html`을 제공해야 합니다.
+배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다. 카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/profile`에는 앱의 `index.html`을 제공합니다.
