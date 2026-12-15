@@ -3,6 +3,7 @@ import { useSession } from './stores/session'
 import LoginView from './views/LoginView.vue'
 import SignupView from './views/SignupView.vue'
 import BoardsView from './views/BoardsView.vue'
+import BoardCreateView from './views/BoardCreateView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -10,24 +11,26 @@ const router = createRouter({
     { path: '/', redirect: { name: 'boards' } },
     { path: '/login', name: 'login', component: LoginView, meta: { title: '로그인' } },
     { path: '/signup', name: 'signup', component: SignupView, meta: { title: '회원가입' } },
-    { path: '/boards', name: 'boards', component: BoardsView, meta: { title: '내 보드' } },
+    { path: '/boards', name: 'boards', component: BoardsView, meta: { title: '내 보드', requiresAccount: true } },
+    { path: '/boards/new', name: 'board-create', component: BoardCreateView, meta: { title: '새 여행 보드', requiresAccount: true } },
     { path: '/:pathMatch(.*)*', redirect: { name: 'boards' } },
   ],
 })
 
 router.beforeEach(async (to, from) => {
   const session = useSession()
-  if (to.name !== 'boards' && from.name) return
+  const { requiresAccount } = to.meta
+  if (!requiresAccount && from.name) return
 
   try {
     await session.refreshAccount()
   } catch {
-    if (to.name === 'boards') return { name: 'login', query: { error: 'session' } }
+    if (requiresAccount) return { name: 'login', query: { error: 'session' } }
     return
   }
 
-  if (session.account?.onboarded && to.name !== 'boards') return { name: 'boards' }
-  if (to.name === 'boards' && !session.account?.onboarded) return { name: 'login' }
+  if (session.account?.onboarded && !requiresAccount) return { name: 'boards' }
+  if (requiresAccount && !session.account?.onboarded) return { name: 'login' }
 })
 
 router.afterEach((to) => {
