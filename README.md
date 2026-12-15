@@ -1,6 +1,6 @@
 # AI 여행 캔버스 프런트엔드
 
-Vue 3, Vue Router, Pinia, Vite를 씁니다. 로그인과 가입 화면은 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html)를 기준으로 구현했습니다.
+JavaScript로 작성하며 Vue 3, Vue Router, Pinia, Vite를 씁니다. 로그인과 가입 화면은 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html)를 기준으로 구현했습니다.
 
 ## 기여 방법
 
@@ -21,4 +21,4 @@ Vite는 `/api`를 `http://127.0.0.1:8080`으로 프록시합니다. 백엔드가
 API_PROXY_TARGET=http://127.0.0.1:8081
 ```
 
-`npm run build`는 타입 검사와 프로덕션 빌드를 실행합니다. 배포 서버는 `/api`를 백엔드로 전달하고 `/login`, `/signup`, `/boards`에서 SPA의 `index.html`을 제공해야 합니다.
+`npm run build`는 Vite로 프로덕션 빌드를 실행합니다. 배포 서버는 `/api`를 백엔드로 전달하고 `/login`, `/signup`, `/boards`에서 SPA의 `index.html`을 제공해야 합니다.

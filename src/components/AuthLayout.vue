@@ -1,8 +1,8 @@
-<script setup lang="ts">
+<script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import BrandMark from './BrandMark.vue'
 
-const hero = ref<HTMLElement>()
+const hero = ref()
 const scale = ref(1)
 const previewCards = [
   { memo: '협재 해변 노을', category: '관광지', location: '한림읍 협재리', author: '지', color: '#7c5cff', photo: 'linear-gradient(175deg,#ffd08a,#f08a6c 50%,#6b5fa8)', x: 60, y: 150, tilt: -6 },
@@ -13,7 +13,7 @@ const previewCards = [
   { memo: '새별오름 억새 예쁜 때', category: '관광지', author: '영', color: '#e8457c', photo: 'linear-gradient(175deg,#f1e2b8,#c7b06f 55%,#6f8a5b)', x: 500, y: 450, tilt: 5 },
 ]
 
-let observer: ResizeObserver | undefined
+let observer
 onMounted(() => {
   if (!hero.value) return
   observer = new ResizeObserver(([{ contentRect }]) => {
