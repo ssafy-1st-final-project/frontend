@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { ApiError, patch, post, remove, request } from '../api'
+import { ApiError, patch, post, postJson, remove, request } from '../api'
 
 export const useSession = defineStore('session', () => {
   const account = ref(null)
@@ -24,6 +24,10 @@ export const useSession = defineStore('session', () => {
     await post('/auth/login', new URLSearchParams({ loginId, password }))
   }
 
+  async function completeOnboarding(nickname) {
+    account.value = await postJson('/me/onboarding', { nickname })
+  }
+
   async function updateNickname(nickname) {
     account.value = await patch('/me', { nickname })
   }
@@ -43,5 +47,5 @@ export const useSession = defineStore('session', () => {
     account.value = null
   }
 
-  return { account, registrationComplete, refreshAccount, register, login, updateNickname, withdraw, logout }
+  return { account, registrationComplete, refreshAccount, register, login, completeOnboarding, updateNickname, withdraw, logout }
 })

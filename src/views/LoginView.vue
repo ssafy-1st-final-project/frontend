@@ -43,6 +43,9 @@ async function submit() {
     <p v-if="route.query.error === 'session' && !error" class="form-error" role="alert">
       로그인 상태를 확인하지 못했습니다. 잠시 후 다시 로그인해 주세요.
     </p>
+    <p v-if="route.query.error === 'oauth' && !error" class="form-error" role="alert">
+      카카오 로그인이 완료되지 않았어요. 다시 시도해 주세요.
+    </p>
     <form class="account-form" :aria-busy="busy" @submit.prevent="submit">
       <div class="field">
         <label for="login-id">아이디</label>
@@ -56,11 +59,11 @@ async function submit() {
       <button class="button primary" type="submit" :disabled="busy">{{ busy ? '로그인 중…' : '로그인' }}</button>
     </form>
     <RouterLink class="account-link" :to="{ name: 'signup' }">회원가입</RouterLink>
-    <button class="kakao-button" type="button" disabled>
+    <a class="kakao-button" href="/oauth2/authorization/kakao">
       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 3C6.48 3 2 6.58 2 11c0 2.85 1.87 5.35 4.68 6.77l-.95 3.48c-.08.3.26.55.53.38l4.15-2.74c.52.07 1.05.11 1.59.11 5.52 0 10-3.58 10-8S17.52 3 12 3z" />
       </svg>
-      카카오 로그인 준비 중
-    </button>
+      카카오 로그인
+    </a>
   </AuthLayout>
 </template>
