@@ -1,4 +1,5 @@
 <script setup>
+// 여행 기간 달력을 표시하고, 선택한 날짜를 보드 생성 폼에 전달합니다.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
 const props = defineProps({
@@ -15,10 +16,12 @@ const DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'nume
 const DAY_MS = 86_400_000
 
 const today = new Date()
+// 화면에 표시하는 달과 키보드로 선택할 날짜를 각각 관리합니다.
 const visibleMonth = ref(new Date(today.getFullYear(), today.getMonth(), 1))
 const focusedDate = ref(dateKey(today))
 const calendar = useTemplateRef('calendar')
 
+// 표시 중인 달의 날짜와 접근성 라벨을 만듭니다.
 const dates = computed(() => {
   const year = visibleMonth.value.getFullYear()
   const month = visibleMonth.value.getMonth()
@@ -29,6 +32,7 @@ const dates = computed(() => {
   })
 })
 
+// 선택된 기간의 요약이나 다음 선택 안내를 표시합니다.
 const summary = computed(() => {
   if (!props.startDate) return '시작일을 선택하세요'
 
@@ -41,18 +45,21 @@ const summary = computed(() => {
   return nights ? `${start} ~ ${end}, ${nights}박 ${nights + 1}일` : `${start}, 당일 여행`
 })
 
+// 날짜를 정렬과 비교에 사용할 YYYY-MM-DD 문자열로 변환합니다.
 function dateKey(date) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
     .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, '0'))
     .join('-')
 }
 
+// 이전·다음 달로 이동하고 새 달의 첫날을 키보드 선택 기준으로 둡니다.
 function changeMonth(offset) {
   const nextMonth = new Date(visibleMonth.value.getFullYear(), visibleMonth.value.getMonth() + offset, 1)
   visibleMonth.value = nextMonth
   focusedDate.value = dateKey(nextMonth)
 }
 
+// 방향키로 날짜 포커스를 옮기며 월 경계를 넘으면 표시하는 달도 바꿉니다.
 async function moveDateFocus(event, key) {
   const offset = ARROW_OFFSETS[event.key]
   if (offset === undefined) return

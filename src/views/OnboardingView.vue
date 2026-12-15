@@ -1,4 +1,5 @@
 <script setup>
+// 카카오 첫 로그인 시 보드에 표시할 닉네임을 확인하는 화면입니다.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
@@ -8,12 +9,14 @@ import { useSession } from '../stores/session'
 const MAX_NICKNAME_LENGTH = 20
 const router = useRouter()
 const session = useSession()
+// 카카오에서 제공한 닉네임이 있으면 편집할 초기값으로 사용합니다.
 const nickname = ref(session.account?.nickname ?? '')
 const isSubmitting = ref(false)
 const fieldError = ref('')
 const submitError = ref('')
 const nicknameInput = useTemplateRef('nicknameInput')
 
+// 저장 요청과 미리보기에는 공백을 정리한 이름을 사용합니다.
 const displayName = computed(() => nickname.value.trim())
 
 function clearErrors() {
@@ -21,12 +24,14 @@ function clearErrors() {
   submitError.value = ''
 }
 
+// 닉네임 오류를 표시하고 수정할 입력 칸으로 포커스를 옮깁니다.
 async function showNicknameError(message) {
   fieldError.value = message
   await nextTick()
   nicknameInput.value?.focus()
 }
 
+// 닉네임을 검증·저장한 뒤 내 보드로 이동합니다.
 async function submit() {
   if (isSubmitting.value) return
   clearErrors()

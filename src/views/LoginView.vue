@@ -1,4 +1,5 @@
 <script setup>
+// 일반 계정 로그인 폼과 카카오 인증 진입점을 표시합니다.
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
@@ -10,9 +11,11 @@ const router = useRouter()
 const session = useSession()
 const loginId = ref('')
 const password = ref('')
+// 요청 중 중복 제출을 막는 상태입니다.
 const busy = ref(false)
 const error = ref('')
 
+// 일반 로그인 성공 시 내 보드로 이동하고 실패 사유를 폼에 표시합니다.
 async function submit() {
   if (busy.value) return
   busy.value = true

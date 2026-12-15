@@ -1,3 +1,4 @@
+<!-- 계정 화면과 보드 헤더에 공통으로 표시하는 서비스 심볼입니다. -->
 <template>
   <span class="brand-mark" aria-hidden="true">
     <svg viewBox="0 0 16 16" width="16" height="16">

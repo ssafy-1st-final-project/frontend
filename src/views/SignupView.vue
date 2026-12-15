@@ -1,10 +1,12 @@
 <script setup>
+// 일반 계정 가입 정보를 입력하고 서버에 등록하는 화면입니다.
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
 import AuthLayout from '../components/AuthLayout.vue'
 import { useSession } from '../stores/session'
 
+// 입력 칸의 순서, 표시 이름, 자동완성 설정을 정의합니다.
 const fields = [
   { name: 'loginId', label: '아이디', autocomplete: 'username', type: 'text', help: '영문·숫자·밑줄 4~20자' },
   { name: 'password', label: '비밀번호', autocomplete: 'new-password', type: 'password', help: '12자 이상, 72바이트 이하' },
@@ -15,10 +17,12 @@ const fields = [
 const router = useRouter()
 const session = useSession()
 const form = reactive({ loginId: '', password: '', confirmation: '', nickname: '' })
+// 각 입력 칸의 이름을 키로 오류 문구를 저장합니다.
 const fieldErrors = ref({})
 const error = ref('')
 const busy = ref(false)
 
+// 가입 규칙을 검사하고 입력 칸별 오류를 반환합니다.
 function validate() {
   const errors = {}
   if (!/^[A-Za-z0-9_]{4,20}$/.test(form.loginId.trim())) {
@@ -37,6 +41,7 @@ function validate() {
   return errors
 }
 
+// 검증을 통과하면 가입을 요청하고, 성공 시 로그인으로 이동합니다.
 async function submit() {
   if (busy.value) return
   error.value = ''

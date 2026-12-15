@@ -1,4 +1,5 @@
 <script setup>
+// 여행 보드 생성에 필요한 값을 입력받아 프런트에서 검증합니다.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import BoardDateRange from '../components/BoardDateRange.vue'
 import BoardLodgingPicker from '../components/BoardLodgingPicker.vue'
@@ -10,6 +11,7 @@ const endDate = ref('')
 const dayStart = ref('05:00')
 const dayEnd = ref('21:00')
 const lodging = ref(null)
+// 제출 시도 여부와 검증 완료 여부를 별도로 관리합니다.
 const hasSubmitted = ref(false)
 const isValidated = ref(false)
 const form = useTemplateRef('form')
@@ -33,24 +35,29 @@ const durationLabel = computed(() => {
   const minutes = durationMinutes.value % 60
   return [hours ? `${hours}시간` : '', minutes ? `${minutes}분` : ''].filter(Boolean).join(' ')
 })
+// 활동 시간 막대에 표시할 시작·종료 위치를 하루 대비 비율로 계산합니다.
 const timeTrack = computed(() => ({
   '--from': `${toMinutes(dayStart.value) / MINUTES_PER_DAY * 100}%`,
   '--to': `${toMinutes(dayEnd.value) / MINUTES_PER_DAY * 100}%`,
 }))
 
+// 입력이 바뀌면 이전 제출의 검증 완료 안내를 지웁니다.
 watch([title, startDate, endDate, dayStart, dayEnd, lodging], () => {
   isValidated.value = false
 })
 
+// 시간 입력값(HH:mm)을 자정부터의 분으로 변환합니다.
 function toMinutes(time) {
   const [hours, minutes] = (time || '00:00').split(':').map(Number)
   return hours * 60 + minutes
 }
 
+// 활동 시간 막대의 분 단위 값을 HH:mm으로 변환합니다.
 function toTime(minutes) {
   return [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, '0')).join(':')
 }
 
+// 첫 선택은 시작일로, 다음 선택은 종료일로 저장합니다.
 function selectDate(date) {
   if (!startDate.value || (endDate.value && endDate.value >= startDate.value)) {
     startDate.value = date
@@ -60,6 +67,7 @@ function selectDate(date) {
   endDate.value = date
 }
 
+// 입력을 검사하고 오류가 있으면 첫 오류 항목으로 포커스를 옮깁니다.
 async function submit() {
   hasSubmitted.value = true
   if (titleError.value || dateError.value || timeError.value) {

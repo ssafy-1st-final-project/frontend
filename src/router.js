@@ -1,3 +1,4 @@
+// 주소에 맞는 화면과 로그인 상태에 따른 이동 규칙을 정의합니다.
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from './stores/session'
 import LoginView from './views/LoginView.vue'
@@ -21,6 +22,7 @@ const router = createRouter({
   ],
 })
 
+// 첫 접속과 보호 화면 진입 시 서버 세션을 확인합니다.
 router.beforeEach(async (to, from) => {
   const session = useSession()
   const { requiresAccount } = to.meta
@@ -39,6 +41,7 @@ router.beforeEach(async (to, from) => {
     if (requiresAccount || isOnboarding) return { name: 'login' }
     return
   }
+  // 첫 카카오 로그인은 닉네임 확인을 마쳐야 보호 화면에 들어갈 수 있습니다.
   if (account.provider === 'KAKAO' && !account.onboarded) {
     if (!isOnboarding) return { name: 'onboarding' }
     return

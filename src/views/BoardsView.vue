@@ -1,4 +1,5 @@
 <script setup>
+// 참여한 여행 보드 목록과 계정 메뉴를 표시합니다.
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, requestMessage } from '../api'
@@ -8,10 +9,12 @@ import { useSession } from '../stores/session'
 const router = useRouter()
 const session = useSession()
 const boards = ref([])
+// 조회 중, 조회 완료, 목록 준비 중, 조회 실패를 구분합니다.
 const listStatus = ref('loading')
 const logoutError = ref('')
 const signingOut = ref(false)
 
+// 내 보드 목록을 가져오고, 세션이 끝났으면 로그인으로 돌아갑니다.
 async function loadBoards() {
   listStatus.value = 'loading'
   try {
@@ -28,6 +31,7 @@ async function loadBoards() {
   }
 }
 
+// 로그아웃이 끝나면 로그인 화면으로 이동합니다.
 async function logout() {
   signingOut.value = true
   logoutError.value = ''
