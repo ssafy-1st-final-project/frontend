@@ -2,6 +2,10 @@
 
 Vue 3, Vue Router, Pinia, Vite를 씁니다. 로그인과 가입 화면은 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html)를 기준으로 구현했습니다.
 
+## 기여 방법
+
+브랜치, 커밋, 이슈 및 PR 작성 방법은 [기여 가이드](CONTRIBUTING.md)를 따릅니다.
+
 ## 로컬 실행
 
 [백엔드](../Backend/README.md)를 먼저 실행합니다. 프런트는 `GET /api/v1/me`를 제공하는 백엔드 버전이 필요합니다. `Frontend/`에서 다음을 실행합니다.
