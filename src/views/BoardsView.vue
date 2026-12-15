@@ -1,12 +1,14 @@
 <script setup>
 // 참여한 여행 보드 목록과 계정 메뉴를 표시합니다.
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { ApiError, request, requestMessage } from '../api'
+import { useRoute, useRouter } from 'vue-router'
+import { ApiError, requestMessage } from '../api'
+import { requestMyBoards } from '../api/boards'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
 
 const router = useRouter()
+const route = useRoute()
 const session = useSession()
 const boards = ref([])
 // 조회 중, 조회 완료, 목록 준비 중, 조회 실패를 구분합니다.
@@ -18,7 +20,7 @@ const signingOut = ref(false)
 async function loadBoards() {
   listStatus.value = 'loading'
   try {
-    const result = await request('/me/boards', { cache: 'no-store' })
+    const result = await requestMyBoards()
     boards.value = result.items
     listStatus.value = 'ready'
   } catch (error) {
@@ -63,6 +65,9 @@ onMounted(loadBoards)
   <main class="board-main">
     <h1>내 보드</h1>
     <p v-if="logoutError" class="form-error" role="alert">{{ logoutError }}</p>
+    <p v-if="route.query.error === 'board-forbidden'" class="form-error" role="alert">
+      참여 중인 보드만 열 수 있어요.
+    </p>
     <div class="board-grid">
       <RouterLink class="board-new" :to="{ name: 'board-create' }">
         <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
@@ -70,14 +75,19 @@ onMounted(loadBoards)
         </svg>
         <span>새 보드 만들기</span>
       </RouterLink>
-      <article v-for="board in boards" :key="board.boardId" class="board-tile">
+      <RouterLink
+        v-for="board in boards"
+        :key="board.boardId"
+        class="board-tile"
+        :to="{ name: 'board-detail', params: { boardId: board.boardId } }"
+      >
         <div class="board-thumb dotted-canvas" aria-hidden="true"></div>
         <div class="board-info">
           <h2>{{ board.title }}</h2>
           <small>{{ board.startDate }} ~ {{ board.endDate }} · {{ board.role === 'CREATOR' ? '내가 만듦' : '참여 중' }} · {{ board.memberCount }}명</small>
           <small v-if="board.confirmed" class="board-confirmed">일정 확정</small>
         </div>
-      </article>
+      </RouterLink>
     </div>
     <p v-if="listStatus === 'loading'" class="board-message" role="status">보드를 불러오는 중…</p>
     <p v-else-if="listStatus === 'unavailable'" class="board-message" role="status">보드 목록을 준비하고 있어요.</p>

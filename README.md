@@ -16,7 +16,8 @@ src/
 ├── api.js           백엔드 요청, CSRF 토큰, 공통 오류 처리
 ├── stores/
 │   └── session.js   로그인한 계정 상태와 인증 요청
-├── views/           로그인, 닉네임 확인, 회원가입, 내 보드, 보드 생성, 내 정보 화면
+├── api/             기능별 API 요청
+├── views/           로그인, 닉네임 확인, 회원가입, 내 보드, 보드 생성·상세, 내 정보 화면
 ├── components/      인증 화면 레이아웃, 날짜 범위 선택, 숙소 검색 등 화면 구성 요소
 └── style.css        공통 CSS 변수, 기본 스타일과 기존 화면 스타일
 ```
@@ -40,7 +41,7 @@ Vite는 브라우저의 `/api` 요청과 카카오 인증 시작·콜백을 기�
 API_PROXY_TARGET=http://127.0.0.1:8081
 ```
 
-## 화면과 일반 회원 API
+## 화면과 API
 
 | 경로 | 동작 |
 | --- | --- |
@@ -48,7 +49,8 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `/onboarding` | 처음 카카오로 로그인한 사용자가 보드에 표시할 닉네임을 확인합니다. |
 | `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
 | `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
-| `/boards/new` | 새 여행 보드의 입력을 검증합니다. 숙소는 샘플 데이터에서 선택할 수 있으며, 제출 결과는 화면에서 확인합니다. 서버 저장은 연동 예정입니다. |
+| `/boards/new` | 새 여행 보드의 입력을 검증하고 서버에 저장한 뒤 상세 화면을 엽니다. 장소 목록에서 숙소를 선택하거나 비워 둘 수 있습니다. |
+| `/boards/:boardId` | 멤버 전용 보드 상세 화면입니다. 여행 기간, 하루 활동 시간, 선택한 숙소, 멤버, 기존 카드를 표시합니다. |
 | `/profile` | 로그인 방식과 가입일, 일반 계정의 아이디를 표시합니다. 닉네임을 저장하거나 확인 후 탈퇴할 수 있습니다. |
 
 | 요청 | 프런트엔드에서 사용하는 값 |
@@ -61,6 +63,9 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `PATCH /api/v1/me` | 닉네임을 저장하고 응답에 담긴 계정 정보를 반영합니다. |
 | `DELETE /api/v1/me` | 일반 계정은 현재 비밀번호를 보냅니다. 카카오 계정은 본문 없이 요청합니다. 성공하면 로그인 화면으로 이동합니다. |
 | `GET /api/v1/me/boards` | 응답의 `items`로 보드 목록을 표시합니다. `404` 응답에는 준비 중 안내를 표시합니다. |
+| `GET /api/v1/places?keyword=&contentTypeId=32` | 이름이나 주소로 등록된 숙소를 검색합니다. 응답의 `placeId`를 선택값으로 사용합니다. |
+| `POST /api/v1/boards` | 선택한 숙소 ID를 `lodgingPlaceId`로 보내고 응답의 `boardId`로 상세 화면을 엽니다. |
+| `GET /api/v1/boards/{boardId}` | 보드 정보와 멤버, 활성 카드를 조회합니다. 비멤버는 내 보드로 돌아갑니다. |
 | `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
 
 카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
@@ -74,4 +79,4 @@ npm run preview
 
 `npm run build`는 `dist/`에 프로덕션 파일을 생성합니다. `npm run preview`는 빌드 결과를 로컬에서 확인하고 개발 서버와 같은 `/api` 프록시 설정을 사용합니다.
 
-배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다. 카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/profile`에는 앱의 `index.html`을 제공합니다.
+배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다. 카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/profile`에는 앱의 `index.html`을 제공합니다.

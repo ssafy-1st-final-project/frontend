@@ -6,6 +6,7 @@ import OnboardingView from './views/OnboardingView.vue'
 import SignupView from './views/SignupView.vue'
 import BoardsView from './views/BoardsView.vue'
 import BoardCreateView from './views/BoardCreateView.vue'
+import BoardDetailView from './views/BoardDetailView.vue'
 import ProfileView from './views/ProfileView.vue'
 
 const router = createRouter({
@@ -17,6 +18,10 @@ const router = createRouter({
     { path: '/signup', name: 'signup', component: SignupView, meta: { title: '회원가입' } },
     { path: '/boards', name: 'boards', component: BoardsView, meta: { title: '내 보드', requiresAccount: true } },
     { path: '/boards/new', name: 'board-create', component: BoardCreateView, meta: { title: '새 여행 보드', requiresAccount: true } },
+    {
+      path: '/boards/:boardId(\\d+)', name: 'board-detail', component: BoardDetailView, props: true,
+      meta: { title: '여행 보드', requiresAccount: true },
+    },
     { path: '/profile', name: 'profile', component: ProfileView, meta: { title: '내 정보', requiresAccount: true } },
     { path: '/:pathMatch(.*)*', redirect: { name: 'boards' } },
   ],
