@@ -1,24 +1,71 @@
 # AI 여행 캔버스 프런트엔드
 
-JavaScript로 작성하며 Vue 3, Vue Router, Pinia, Vite를 씁니다. 로그인과 가입 화면은 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html)를 기준으로 구현했습니다.
+JavaScript, Vue 3, Vue Router, Pinia, Vite를 사용합니다. 여행 일행이 이용하는 제주 여행 보드의 웹 화면을 담당합니다.
 
 ## 기여 방법
 
 브랜치, 커밋, 이슈 및 PR 작성 방법은 [기여 가이드](CONTRIBUTING.md)를 따릅니다.
 
+## 소스 구조
+
+```text
+src/
+├── main.js           Vue 앱 초기화와 Pinia·Router 등록
+├── App.vue          라우트에 해당하는 화면을 표시하는 루트 컴포넌트
+├── router.js        라우트, 화면 제목, 로그인 상태에 따른 진입 처리
+├── api.js           백엔드 요청, CSRF 토큰, 공통 오류 처리
+├── stores/
+│   └── session.js   로그인한 계정 상태와 인증 요청
+├── views/           로그인, 회원가입, 내 보드 화면
+├── components/      인증 화면 레이아웃과 공통 화면 구성 요소
+└── style.css        공통 CSS 변수, 기본 스타일과 기존 화면 스타일
+```
+
+Vue Router가 경로에 맞는 화면을 엽니다. 로그인 상태는 Pinia 저장소에서 공유하고, 서버 요청은 공통 API 모듈을 사용합니다. 새 코드는 [프런트엔드 코딩 컨벤션](CONVENTIONS.md)의 파일 책임과 작성 규칙을 따릅니다.
+
 ## 로컬 실행
 
-[백엔드](../Backend/README.md)를 먼저 실행합니다. 프런트는 `GET /api/v1/me`를 제공하는 백엔드 버전이 필요합니다. `Frontend/`에서 다음을 실행합니다.
+Node.js 22.12 이상 또는 Node.js 20.19 이상의 20.x와 npm이 필요합니다. 인증 흐름을 확인하려면 같은 작업 폴더의 [백엔드 실행 안내](../backend/README.md)에 따라 `GET /api/v1/me`를 제공하는 백엔드를 먼저 실행합니다.
+
+`frontend/`에서 아래 명령을 실행한 뒤 터미널에 표시된 로컬 주소를 엽니다.
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-Vite는 `/api`를 `http://127.0.0.1:8080`으로 프록시합니다. 백엔드가 다른 포트에서 실행 중이면 `npm run dev` 전에 `API_PROXY_TARGET`을 설정합니다. 예를 들어 `Frontend/.env.local`에 아래 설정을 넣으면 8081로 연결됩니다.
+Vite는 브라우저의 `/api` 요청을 기본적으로 `http://127.0.0.1:8080`으로 전달합니다. 백엔드를 Swagger와 함께 8081에서 실행했다면 `frontend/.env.local`에 아래 값을 설정한 뒤 개발 서버를 시작합니다.
 
 ```dotenv
 API_PROXY_TARGET=http://127.0.0.1:8081
 ```
 
-`npm run build`는 Vite로 프로덕션 빌드를 실행합니다. 배포 서버는 `/api`를 백엔드로 전달하고 `/login`, `/signup`, `/boards`에서 SPA의 `index.html`을 제공해야 합니다.
+## 화면과 일반 회원 API
+
+| 경로 | 동작 |
+| --- | --- |
+| `/login` | 일반 계정으로 로그인합니다. 온보딩을 완료한 세션은 내 보드로 이동합니다. |
+| `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
+| `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
+
+| 요청 | 프런트엔드에서 사용하는 값 |
+| --- | --- |
+| `GET /api/v1/auth/csrf` | `headerName`과 `token`을 받아 변경 요청의 헤더에 넣습니다. |
+| `POST /api/v1/auth/register` | 아이디·비밀번호·닉네임을 JSON으로 전송합니다. |
+| `POST /api/v1/auth/login` | 아이디·비밀번호를 폼 인코딩으로 전송합니다. 로그인 성공 후 세션 정보를 조회합니다. |
+| `GET /api/v1/me` | 로그인 상태, 닉네임과 온보딩 여부를 확인합니다. |
+| `GET /api/v1/me/boards` | 응답의 `items`로 보드 목록을 표시합니다. `404` 응답에는 준비 중 안내를 표시합니다. |
+| `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
+
+현재 프런트엔드는 일반 회원 흐름을 지원합니다. 카카오 로그인 버튼, 내 정보 버튼, 새 보드 만들기 버튼은 준비 중 상태입니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
+
+## 빌드와 배포
+
+```powershell
+npm run build
+npm run preview
+```
+
+`npm run build`는 `dist/`에 프로덕션 파일을 생성합니다. `npm run preview`는 빌드 결과를 로컬에서 확인하고 개발 서버와 같은 `/api` 프록시 설정을 사용합니다.
+
+배포 서버는 같은 출처의 `/api`를 백엔드로 전달하고, `/login`, `/signup`, `/boards`로 직접 접속하거나 새로고침할 때 앱의 `index.html`을 제공해야 합니다.
