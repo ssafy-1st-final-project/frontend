@@ -50,7 +50,7 @@ onMounted(loadBoards)
     <div v-if="session.account" class="board-account">
       <span class="account-initial" aria-hidden="true">{{ [...session.account.nickname][0] }}</span>
       <b class="account-name">{{ session.account.nickname }}</b>
-      <button class="button quiet" type="button" disabled title="준비 중">내 정보</button>
+      <RouterLink class="button quiet" :to="{ name: 'profile' }">내 정보</RouterLink>
       <button class="button quiet" type="button" :disabled="signingOut" @click="logout">
         {{ signingOut ? '로그아웃 중…' : '로그아웃' }}
       </button>

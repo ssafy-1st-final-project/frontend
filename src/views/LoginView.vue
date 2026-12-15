@@ -37,6 +37,9 @@ async function submit() {
     <p v-if="session.registrationComplete" class="account-note" role="status">
       가입이 완료됐어요. 가입한 아이디로 로그인해 주세요.
     </p>
+    <p v-if="route.query.status === 'withdrawn'" class="account-note" role="status">
+      회원 탈퇴가 완료됐어요.
+    </p>
     <p v-if="route.query.error === 'session' && !error" class="form-error" role="alert">
       로그인 상태를 확인하지 못했습니다. 잠시 후 다시 로그인해 주세요.
     </p>
