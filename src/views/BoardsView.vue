@@ -1,22 +1,21 @@
-<script setup lang="ts">
+<script setup>
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, request, requestMessage } from '../api'
-import type { BoardSummary } from '../boards'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
 
 const router = useRouter()
 const session = useSession()
-const boards = ref<BoardSummary[]>([])
-const listStatus = ref<'loading' | 'ready' | 'unavailable' | 'error'>('loading')
+const boards = ref([])
+const listStatus = ref('loading')
 const logoutError = ref('')
 const signingOut = ref(false)
 
 async function loadBoards() {
   listStatus.value = 'loading'
   try {
-    const result = await request<{ items: BoardSummary[] }>('/me/boards', { cache: 'no-store' })
+    const result = await request('/me/boards', { cache: 'no-store' })
     boards.value = result.items
     listStatus.value = 'ready'
   } catch (error) {

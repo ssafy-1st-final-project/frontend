@@ -1,4 +1,4 @@
-<script setup lang="ts">
+<script setup>
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
@@ -10,19 +10,17 @@ const fields = [
   { name: 'password', label: '비밀번호', autocomplete: 'new-password', type: 'password', help: '12자 이상, 72바이트 이하' },
   { name: 'confirmation', label: '비밀번호 확인', autocomplete: 'new-password', type: 'password' },
   { name: 'nickname', label: '닉네임', autocomplete: 'nickname', type: 'text' },
-] as const
-
-type FieldName = typeof fields[number]['name']
+]
 
 const router = useRouter()
 const session = useSession()
 const form = reactive({ loginId: '', password: '', confirmation: '', nickname: '' })
-const fieldErrors = ref<Partial<Record<FieldName, string>>>({})
+const fieldErrors = ref({})
 const error = ref('')
 const busy = ref(false)
 
 function validate() {
-  const errors: typeof fieldErrors.value = {}
+  const errors = {}
   if (!/^[A-Za-z0-9_]{4,20}$/.test(form.loginId.trim())) {
     errors.loginId = '아이디는 영문·숫자·밑줄 4~20자로 입력해 주세요.'
   }

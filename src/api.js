@@ -1,36 +1,27 @@
-interface ErrorResponse {
-  code?: string
-  message?: string
-  field?: string
-}
-
-interface CsrfToken {
-  headerName: string
-  token: string
-}
-
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly body: ErrorResponse) {
+  constructor(status, body) {
     super(body.message ?? '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    this.status = status
+    this.body = body
   }
 }
 
-async function fetchApi(path: string, options?: RequestInit): Promise<Response> {
+async function fetchApi(path, options) {
   const response = await fetch(`/api/v1${path}`, { ...options, credentials: 'same-origin' })
   if (!response.ok) {
-    const body: ErrorResponse = await response.json().catch(() => ({}))
+    const body = await response.json().catch(() => ({}))
     throw new ApiError(response.status, body)
   }
   return response
 }
 
-export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+export async function request(path, options) {
   const response = await fetchApi(path, options)
   return response.json()
 }
 
-export async function post(path: string, body?: object | URLSearchParams): Promise<void> {
-  const { headerName, token } = await request<CsrfToken>('/auth/csrf')
+export async function post(path, body) {
+  const { headerName, token } = await request('/auth/csrf')
   const headers = new Headers({ [headerName]: token })
   if (body instanceof URLSearchParams) {
     await fetchApi(path, { method: 'POST', headers, body })
@@ -40,7 +31,7 @@ export async function post(path: string, body?: object | URLSearchParams): Promi
   await fetchApi(path, { method: 'POST', headers, body: JSON.stringify(body) })
 }
 
-export function requestMessage(error: unknown): string {
+export function requestMessage(error) {
   if (error instanceof ApiError && error.status < 500) return error.message
   return '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 }
