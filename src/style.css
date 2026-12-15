@@ -137,7 +137,8 @@ button:not(:disabled) { cursor: pointer; }
 .board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 .board-new { display: grid; align-content: center; justify-items: center; gap: 8px; min-height: 260px; border: 2px dashed #cdb3a4; border-radius: 16px; background: rgb(255 255 255 / 50%); color: inherit; font-size: 16px; font-weight: 800; text-decoration: none; }
 .board-new:hover { background: var(--paper); }
-.board-tile { overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); }
+.board-tile { display: block; overflow: hidden; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); color: inherit; text-decoration: none; }
+.board-tile:hover h2 { text-decoration: underline; text-underline-offset: 3px; }
 .board-thumb { height: 170px; background-size: 16px 16px; }
 .board-info { display: grid; gap: 4px; padding: 14px 16px 16px; }
 .board-info h2 { font-size: 16px; overflow-wrap: anywhere; }

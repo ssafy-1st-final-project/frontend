@@ -1,33 +1,49 @@
 <script setup>
-// 여행 보드 생성에 필요한 값을 입력받아 프런트에서 검증합니다.
+// 여행 보드 입력을 검증하고 저장한 뒤 새 보드를 엽니다.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { ApiError, requestMessage } from '../api'
+import { createBoard } from '../api/boards'
 import BoardDateRange from '../components/BoardDateRange.vue'
 import BoardLodgingPicker from '../components/BoardLodgingPicker.vue'
+import { useSession } from '../stores/session'
 
 const MINUTES_PER_DAY = 1440
+const TRIP_FIELDS = ['title', 'startDate', 'endDate', 'dayStart', 'dayEnd', 'lodgingPlaceId']
+const router = useRouter()
+const session = useSession()
 const title = ref('')
 const startDate = ref('')
 const endDate = ref('')
 const dayStart = ref('05:00')
 const dayEnd = ref('21:00')
 const lodging = ref(null)
-// 제출 시도 여부와 검증 완료 여부를 별도로 관리합니다.
+// 제출 시도 후 필수값 오류를 표시하고 저장 중에는 중복 요청을 막습니다.
 const hasSubmitted = ref(false)
-const isValidated = ref(false)
+const isSubmitting = ref(false)
+const fieldErrors = ref({})
+const submitError = ref('')
 const form = useTemplateRef('form')
 
-const titleError = computed(() => hasSubmitted.value && !title.value.trim() ? '보드 이름을 입력해 주세요.' : '')
+const titleError = computed(() => fieldErrors.value.title
+  || (hasSubmitted.value && !title.value.trim() ? '보드 이름을 입력해 주세요.' : ''))
 const dateError = computed(() => {
+  if (fieldErrors.value.startDate || fieldErrors.value.endDate) {
+    return fieldErrors.value.startDate || fieldErrors.value.endDate
+  }
   if (endDate.value && endDate.value < startDate.value) return '종료일은 시작일과 같거나 이후여야 합니다.'
   if (hasSubmitted.value && (!startDate.value || !endDate.value)) return '시작일과 종료일을 모두 선택해 주세요.'
   return ''
 })
 
 const timeError = computed(() => {
+  if (fieldErrors.value.dayStart || fieldErrors.value.dayEnd) return fieldErrors.value.dayStart || fieldErrors.value.dayEnd
   if (!dayStart.value || !dayEnd.value) return hasSubmitted.value ? '시작 시간과 종료 시간을 모두 입력해 주세요.' : ''
   if (dayEnd.value <= dayStart.value) return '종료 시간은 시작 시간보다 늦어야 합니다.'
   return ''
 })
+const invalidStartTime = computed(() => Boolean(fieldErrors.value.dayStart || (timeError.value && !dayStart.value)))
+const lodgingError = computed(() => fieldErrors.value.lodgingPlaceId ?? '')
 
 const durationMinutes = computed(() => dayStart.value && dayEnd.value ? toMinutes(dayEnd.value) - toMinutes(dayStart.value) : 0)
 const durationLabel = computed(() => {
@@ -41,9 +57,10 @@ const timeTrack = computed(() => ({
   '--to': `${toMinutes(dayEnd.value) / MINUTES_PER_DAY * 100}%`,
 }))
 
-// 입력이 바뀌면 이전 제출의 검증 완료 안내를 지웁니다.
+// 입력이 바뀌면 이전 요청에 대한 오류를 지우고 현재 값으로 다시 검사합니다.
 watch([title, startDate, endDate, dayStart, dayEnd, lodging], () => {
-  isValidated.value = false
+  fieldErrors.value = {}
+  submitError.value = ''
 })
 
 // 시간 입력값(HH:mm)을 자정부터의 분으로 변환합니다.
@@ -67,103 +84,162 @@ function selectDate(date) {
   endDate.value = date
 }
 
-// 입력을 검사하고 오류가 있으면 첫 오류 항목으로 포커스를 옮깁니다.
+async function focusInvalidField() {
+  await nextTick()
+  const selector = '[aria-invalid="true"], .calendar.invalid .date[tabindex="0"], [data-lodging-invalid] #board-lodging-search-button'
+  form.value?.querySelector(selector)?.focus()
+}
+
+// 검색과 저장 중 세션이 만료되면 다시 로그인할 수 있게 안내합니다.
+async function redirectForAuthError(error) {
+  if (router.currentRoute.value.name !== 'board-create' || !(error instanceof ApiError)) return false
+  if (error.status === 401) {
+    session.account = null
+    await router.replace({ name: 'login', query: { error: 'session' } })
+    return true
+  }
+  if (error.body.code === 'ERR_ONBOARDING_REQUIRED') {
+    await router.replace({ name: 'onboarding' })
+    return true
+  }
+  return false
+}
+
+// 입력이 유효하면 보드를 한 번 저장하고, 응답에 담긴 ID로 상세 화면을 엽니다.
 async function submit() {
+  if (isSubmitting.value) return
+  fieldErrors.value = {}
+  submitError.value = ''
   hasSubmitted.value = true
   if (titleError.value || dateError.value || timeError.value) {
-    await nextTick()
-    form.value?.querySelector('[aria-invalid="true"], .calendar.invalid .date[tabindex="0"]')?.focus()
+    await focusInvalidField()
     return
   }
-  isValidated.value = true
+
+  isSubmitting.value = true
+  try {
+    const board = await createBoard({
+      title: title.value.trim(),
+      startDate: startDate.value,
+      endDate: endDate.value,
+      dayStart: dayStart.value,
+      dayEnd: dayEnd.value,
+      lodgingPlaceId: lodging.value?.placeId ?? null,
+    })
+    if (router.currentRoute.value.name === 'board-create') {
+      await router.replace({ name: 'board-detail', params: { boardId: board.boardId } })
+    }
+  } catch (error) {
+    if (router.currentRoute.value.name !== 'board-create') return
+    if (await redirectForAuthError(error)) return
+    if (error instanceof ApiError && error.body.code === 'ERR_INVALID_TRIP' && TRIP_FIELDS.includes(error.body.field)) {
+      fieldErrors.value = { [error.body.field]: requestMessage(error) }
+    } else {
+      submitError.value = requestMessage(error)
+    }
+  } finally {
+    isSubmitting.value = false
+  }
+  if (Object.keys(fieldErrors.value).length) await focusInvalidField()
 }
 </script>
 
 <template>
   <main class="create-page dotted-canvas">
-    <form ref="form" class="create-panel" aria-labelledby="create-heading" novalidate @submit.prevent="submit">
-      <div class="create-fields">
-        <div class="title-field field">
-          <h1 id="create-heading">새 여행 보드</h1>
-          <label class="visually-hidden" for="board-title">보드 이름</label>
-          <input
-            id="board-title"
-            v-model="title"
-            type="text"
-            maxlength="40"
-            placeholder="보드 이름"
-            required
-            :aria-invalid="Boolean(titleError)"
-            :aria-describedby="titleError ? 'board-title-error' : undefined"
-          >
-          <p v-if="titleError" id="board-title-error" class="form-error" role="alert">{{ titleError }}</p>
-          <div class="region">
-            <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7Zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" />
-            </svg>
-            <b>제주</b><span class="help">지금은 제주만 지원합니다.</span>
-          </div>
-        </div>
-
-        <BoardDateRange :start-date="startDate" :end-date="endDate" :error="dateError" @select-date="selectDate" />
-
-        <fieldset class="time-field">
-          <legend>하루 활동 시간 <span class="required" aria-hidden="true">*</span></legend>
-          <div class="time-controls">
+    <form ref="form" class="create-panel" aria-labelledby="create-heading" :aria-busy="isSubmitting" novalidate @submit.prevent="submit">
+      <div class="create-scroll">
+        <fieldset class="create-fields" :disabled="isSubmitting">
+          <div class="title-field field">
+            <h1 id="create-heading">새 여행 보드</h1>
+            <label class="visually-hidden" for="board-title">보드 이름</label>
             <input
-              v-model="dayStart"
-              type="time"
-              aria-label="활동 시작 시간"
+              id="board-title"
+              v-model="title"
+              type="text"
+              maxlength="40"
+              placeholder="보드 이름"
               required
-              :aria-invalid="Boolean(timeError && !dayStart)"
-              :aria-describedby="timeError ? 'board-time-error' : undefined"
+              :aria-invalid="Boolean(titleError)"
+              :aria-describedby="titleError ? 'board-title-error' : undefined"
             >
-            <span>부터</span>
-            <input
-              v-model="dayEnd"
-              type="time"
-              aria-label="활동 종료 시간"
-              required
-              :aria-invalid="Boolean(timeError && dayStart)"
-              :aria-describedby="timeError ? 'board-time-error' : undefined"
-            >
-            <span>까지<span v-if="durationMinutes > 0">, {{ durationLabel }}</span></span>
+            <p v-if="titleError" id="board-title-error" class="form-error" role="alert">{{ titleError }}</p>
+            <div class="region">
+              <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7Zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" />
+              </svg>
+              <b>제주</b><span class="help">지금은 제주만 지원합니다.</span>
+            </div>
           </div>
-          <div class="time-track" :style="timeTrack">
-            <div class="track-background" aria-hidden="true"></div>
-            <div v-if="durationMinutes > 0" class="track-active" aria-hidden="true"></div>
-            <input
-              class="time-range"
-              type="range"
-              min="0"
-              :max="MINUTES_PER_DAY - 1"
-              :value="toMinutes(dayStart)"
-              aria-label="활동 시작 시간 조정"
-              :aria-valuetext="dayStart"
-              @input="dayStart = toTime($event.target.valueAsNumber)"
-            >
-            <input
-              class="time-range"
-              type="range"
-              min="0"
-              :max="MINUTES_PER_DAY - 1"
-              :value="toMinutes(dayEnd)"
-              aria-label="활동 종료 시간 조정"
-              :aria-valuetext="dayEnd"
-              @input="dayEnd = toTime($event.target.valueAsNumber)"
-            >
+
+          <BoardDateRange :start-date="startDate" :end-date="endDate" :error="dateError" @select-date="selectDate" />
+
+          <fieldset class="time-field">
+            <legend>하루 활동 시간 <span class="required" aria-hidden="true">*</span></legend>
+            <div class="time-controls">
+              <input
+                v-model="dayStart"
+                type="time"
+                aria-label="활동 시작 시간"
+                required
+                :aria-invalid="invalidStartTime"
+                :aria-describedby="timeError ? 'board-time-error' : undefined"
+              >
+              <span>부터</span>
+              <input
+                v-model="dayEnd"
+                type="time"
+                aria-label="활동 종료 시간"
+                required
+                :aria-invalid="Boolean(timeError && !invalidStartTime)"
+                :aria-describedby="timeError ? 'board-time-error' : undefined"
+              >
+              <span>까지<span v-if="durationMinutes > 0">, {{ durationLabel }}</span></span>
+            </div>
+            <div class="time-track" :style="timeTrack">
+              <div class="track-background" aria-hidden="true"></div>
+              <div v-if="durationMinutes > 0" class="track-active" aria-hidden="true"></div>
+              <input
+                class="time-range"
+                type="range"
+                min="0"
+                :max="MINUTES_PER_DAY - 1"
+                :value="toMinutes(dayStart)"
+                aria-label="활동 시작 시간 조정"
+                :aria-valuetext="dayStart"
+                @input="dayStart = toTime($event.target.valueAsNumber)"
+              >
+              <input
+                class="time-range"
+                type="range"
+                min="0"
+                :max="MINUTES_PER_DAY - 1"
+                :value="toMinutes(dayEnd)"
+                aria-label="활동 종료 시간 조정"
+                :aria-valuetext="dayEnd"
+                @input="dayEnd = toTime($event.target.valueAsNumber)"
+              >
+            </div>
+            <div class="time-ticks" aria-hidden="true"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div>
+            <p v-if="timeError" id="board-time-error" class="form-error" role="alert">{{ timeError }}</p>
+            <p class="help time-help">이 시간 안에서 일정을 계획합니다. 일출을 보려면 시작 시간을 앞당기세요.</p>
+          </fieldset>
+
+          <div :data-lodging-invalid="lodgingError ? true : undefined">
+            <BoardLodgingPicker
+              v-model="lodging"
+              :selection-error="lodgingError"
+              @search-error="redirectForAuthError"
+            />
           </div>
-          <div class="time-ticks" aria-hidden="true"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div>
-          <p v-if="timeError" id="board-time-error" class="form-error" role="alert">{{ timeError }}</p>
-          <p class="help time-help">이 시간 안에서 일정을 계획합니다. 일출을 보려면 시작 시간을 앞당기세요.</p>
         </fieldset>
-
-        <BoardLodgingPicker v-model="lodging" />
       </div>
       <div class="create-footer">
-        <p class="help" role="status">{{ isValidated ? '입력 확인을 마쳤어요. 보드 저장은 연동 후 사용할 수 있어요.' : '' }}</p>
-        <RouterLink class="button quiet" :to="{ name: 'boards' }">취소</RouterLink>
-        <button class="button primary" type="submit">보드 만들기</button>
+        <p v-if="submitError" class="form-error" role="alert">{{ submitError }}</p>
+        <button v-if="isSubmitting" class="button quiet" type="button" disabled>취소</button>
+        <RouterLink v-else class="button quiet" :to="{ name: 'boards' }">취소</RouterLink>
+        <button class="button primary" type="submit" :disabled="isSubmitting">
+          {{ isSubmitting ? '보드 만드는 중…' : '보드 만들기' }}
+        </button>
       </div>
     </form>
   </main>
@@ -173,7 +249,8 @@ async function submit() {
 .create-page { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 100dvh; padding: 16px; }
 .create-page::before { position: absolute; z-index: -1; inset: 0; content: ''; background: color-mix(in srgb, var(--sky) 85%, transparent); backdrop-filter: blur(2px); }
 .create-panel { display: flex; flex-direction: column; width: min(520px, 100%); max-height: calc(100dvh - 32px); border-radius: 20px; overflow: hidden; background: var(--paper); box-shadow: var(--shadow); }
-.create-fields { display: grid; gap: 18px; min-height: 0; padding: 24px 28px 10px; overflow-y: auto; }
+.create-scroll { min-height: 0; overflow-y: auto; }
+.create-fields { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 24px 28px 10px; border: 0; }
 .title-field h1 { color: var(--muted); font-size: 13px; font-weight: 800; letter-spacing: normal; }
 .title-field input { height: 54px; padding: 0; border-width: 0 0 2px; border-radius: 0; font-size: 26px; font-weight: 800; }
 .title-field input::placeholder { color: var(--muted); opacity: 1; }
