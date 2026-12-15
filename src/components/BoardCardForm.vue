@@ -1,13 +1,15 @@
 <script setup>
-// 보드 카드의 카테고리와 이름·메모를 입력받아 저장할 값을 전달합니다.
-import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+// 카드 이미지 미리보기와 카테고리·메모 입력을 표시합니다.
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 const props = defineProps({
   isSaving: { type: Boolean, default: false },
+  imagePreview: { type: String, default: '' },
+  imageError: { type: String, default: '' },
   fieldErrors: { type: Object, required: true },
   saveError: { type: String, default: '' },
 })
-const emit = defineEmits(['submit', 'cancel', 'clear-error'])
+const emit = defineEmits(['submit', 'cancel', 'clear-error', 'choose-image', 'remove-image'])
 
 const CATEGORIES = ['관광지', '음식·카페', '체험', '쇼핑', '숙소', '기타']
 const MAX_MEMO_LENGTH = 500
@@ -16,6 +18,7 @@ const nameDesc = ref('')
 const hasSubmitted = ref(false)
 const categoryGroup = useTemplateRef('categoryGroup')
 const memoInput = useTemplateRef('memoInput')
+const chooseImageButton = useTemplateRef('chooseImageButton')
 
 const memo = computed(() => nameDesc.value.trim())
 const isMemoTooLong = computed(() => [...memo.value].length > MAX_MEMO_LENGTH)
@@ -51,6 +54,12 @@ function cancel() {
   if (!props.isSaving) emit('cancel')
 }
 
+async function removeImage() {
+  emit('remove-image')
+  await nextTick()
+  chooseImageButton.value?.focus()
+}
+
 watch(() => props.fieldErrors, (errors) => {
   if (errors.category) focusCategory()
   else if (errors.nameDesc) memoInput.value?.focus()
@@ -66,6 +75,29 @@ onMounted(focusCategory)
         <h2 id="card-panel-title">카드 추가</h2>
       </header>
       <div class="card-panel-body">
+        <section class="card-image-field" aria-labelledby="card-image-label">
+          <div class="card-image-actions">
+            <h3 id="card-image-label">이미지 <span class="optional">선택</span></h3>
+            <button
+              ref="chooseImageButton"
+              type="button"
+              class="button quiet"
+              :disabled="isSaving"
+              :aria-describedby="imageError ? 'card-image-error' : undefined"
+              @click="emit('choose-image')"
+            >{{ imagePreview ? '바꾸기' : '이미지 선택' }}</button>
+            <button
+              v-if="imagePreview"
+              type="button"
+              class="button quiet"
+              :disabled="isSaving"
+              @click="removeImage"
+            >제거</button>
+          </div>
+          <img v-if="imagePreview" class="card-image-preview" :src="imagePreview" alt="선택한 이미지 미리보기">
+          <p v-if="imageError" id="card-image-error" class="form-error" role="alert">{{ imageError }}</p>
+        </section>
+
         <fieldset ref="categoryGroup" class="category-group" :disabled="isSaving">
           <legend>카테고리 <span class="required" aria-hidden="true">*</span></legend>
           <div class="category-options" :class="{ invalid: categoryError }">
@@ -128,6 +160,21 @@ onMounted(focusCategory)
 .card-panel-header { padding: 18px 20px 0; }
 .card-panel-header h2 { font-size: 17px; font-weight: 800; }
 .card-panel-body { display: grid; align-content: start; gap: 18px; flex: 1; overflow: auto; padding: 18px 20px; }
+.card-image-field { min-width: 0; }
+.card-image-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.card-image-actions h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 800; }
+.card-image-actions .button { min-height: 30px; padding-inline: 6px; font-size: 12px; text-decoration: underline; }
+.card-image-preview {
+  display: block;
+  width: 100%;
+  height: clamp(116px, 23vh, 200px);
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sky);
+  object-fit: contain;
+}
+.card-image-field .form-error { margin-top: 6px; }
 .category-group { min-width: 0; margin: 0; padding: 0; border: 0; }
 .category-group legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 800; }
 .required { color: var(--error); }

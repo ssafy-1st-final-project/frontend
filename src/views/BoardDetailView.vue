@@ -1,9 +1,9 @@
 <script setup>
-// 보드 상세를 불러오고 보드에서 새 카드를 저장합니다.
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+// 보드 상세를 불러오고 선택한 이미지와 새 카드를 저장합니다.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
-import { createBoardCard, requestBoard } from '../api/boards'
+import { createBoardCard, requestBoard, uploadBoardImage } from '../api/boards'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
@@ -12,6 +12,9 @@ const props = defineProps({
   boardId: { type: String, required: true },
 })
 
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+const IMAGE_EXTENSION = /\.(png|jpe?g|webp)$/i
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 const router = useRouter()
 const session = useSession()
 const board = ref(null)
@@ -22,7 +25,13 @@ const isSavingCard = ref(false)
 const cardFieldErrors = ref({})
 const cardSaveError = ref('')
 const cardNotice = ref('')
+// 편집 중에만 미리보기를 유지하고, 업로드 성공 뒤에는 재시도에 쓸 이미지 ID를 보관합니다.
+const cardImage = shallowRef(null)
+const imageError = ref('')
+const imageInput = useTemplateRef('imageInput')
+const imageButton = useTemplateRef('imageButton')
 const addCardButton = useTemplateRef('addCardButton')
+let cardFormOrigin = 'card'
 
 const travelPeriod = computed(() => {
   if (!board.value) return ''
@@ -32,22 +41,80 @@ const travelPeriod = computed(() => {
 const memberNames = computed(() => new Map(board.value?.members.map(member => [member.memberId, member.nickname])))
 
 // 카드 입력을 열고 이전 입력에서 표시한 안내를 비웁니다.
-function openCardForm() {
+function openCardForm(origin = 'card') {
   cardFieldErrors.value = {}
   cardSaveError.value = ''
   cardNotice.value = ''
+  imageError.value = ''
+  cardFormOrigin = origin
   isCardFormOpen.value = true
 }
 
 async function closeCardForm() {
+  const focusButton = cardFormOrigin === 'image' ? imageButton : addCardButton
   isCardFormOpen.value = false
+  clearCardImage()
   await nextTick()
-  addCardButton.value?.focus()
+  focusButton.value?.focus()
 }
 
 function clearCardError(field) {
   delete cardFieldErrors.value[field]
   cardSaveError.value = ''
+}
+
+// 파일이나 클립보드 이미지 한 장을 확인한 뒤 카드 입력에 미리보기를 띄웁니다.
+function previewCardImage(file) {
+  if (!board.value || isSavingCard.value) return
+  if (file.size === 0) {
+    imageError.value = '빈 파일은 올릴 수 없어요. 다른 이미지를 선택해 주세요.'
+    return
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    imageError.value = '이미지는 5MB 이하로 선택해 주세요.'
+    return
+  }
+  if (!IMAGE_TYPES.includes(file.type) && !IMAGE_EXTENSION.test(file.name)) {
+    imageError.value = 'PNG, JPEG, WebP 이미지를 선택해 주세요.'
+    return
+  }
+
+  if (!isCardFormOpen.value) openCardForm('image')
+  clearCardImage()
+  cardImage.value = { file, preview: URL.createObjectURL(file), imageId: null }
+}
+
+function chooseCardImage() {
+  imageInput.value?.click()
+}
+
+function selectCardImage(event) {
+  const file = event.target.files[0]
+  event.target.value = ''
+  if (file) previewCardImage(file)
+}
+
+// 메모 등 텍스트 입력에서의 붙여넣기는 브라우저 기본 동작을 따릅니다.
+function pasteCardImage(event) {
+  if (!board.value || isSavingCard.value || event.defaultPrevented) return
+  const target = event.target
+  if (target instanceof HTMLElement
+    && (target.isContentEditable || target.matches('textarea, input:not([type="radio"])'))) return
+
+  const clipboard = event.clipboardData
+  const file = Array.from(clipboard?.files ?? [])
+    .find(item => item.type.startsWith('image/') || IMAGE_EXTENSION.test(item.name))
+    ?? Array.from(clipboard?.items ?? [])
+      .find(item => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile()
+  if (!file) return
+  event.preventDefault()
+  previewCardImage(file)
+}
+
+function clearCardImage() {
+  if (cardImage.value) URL.revokeObjectURL(cardImage.value.preview)
+  cardImage.value = null
+  imageError.value = ''
 }
 
 // 조회나 저장 중 접근 권한이 사라지면 해당 안내 화면으로 이동합니다.
@@ -74,8 +141,16 @@ async function saveCard(draft) {
   isSavingCard.value = true
   cardFieldErrors.value = {}
   cardSaveError.value = ''
+  imageError.value = ''
+  const image = cardImage.value
   try {
-    const card = await createBoardCard(currentBoard.boardId, draft)
+    if (image && !image.imageId) {
+      const uploaded = await uploadBoardImage(currentBoard.boardId, image.file)
+      if (board.value !== currentBoard) return
+      image.imageId = uploaded.imageId
+    }
+    const payload = image ? { ...draft, imageId: image.imageId } : draft
+    const card = await createBoardCard(currentBoard.boardId, payload)
     if (board.value !== currentBoard) return
     currentBoard.cards.push(card)
     cardNotice.value = '카드를 저장했어요.'
@@ -85,6 +160,7 @@ async function saveCard(draft) {
     if (error instanceof ApiError && error.status === 404) {
       isCardFormOpen.value = false
       isSavingCard.value = false
+      clearCardImage()
       board.value = null
       status.value = 'missing'
       return
@@ -92,6 +168,10 @@ async function saveCard(draft) {
     const field = error instanceof ApiError ? error.body.field : null
     if (field === 'category' || field === 'nameDesc') {
       cardFieldErrors.value = { [field]: requestMessage(error) }
+    } else if (field === 'file' || field === 'imageId') {
+      // 서버가 이미지 참조를 거부하면 다음 저장 시 같은 로컬 파일을 다시 올릴 수 있습니다.
+      if (field === 'imageId' && image) image.imageId = null
+      imageError.value = requestMessage(error)
     } else {
       cardSaveError.value = requestMessage(error)
     }
@@ -106,6 +186,7 @@ watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) =>
   onCleanup(() => controller.abort())
   isCardFormOpen.value = false
   isSavingCard.value = false
+  clearCardImage()
   cardNotice.value = ''
   board.value = null
   status.value = 'loading'
@@ -121,11 +202,24 @@ watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) =>
   }
 }, { immediate: true })
 
-onBeforeUnmount(() => { board.value = null })
+onMounted(() => document.addEventListener('paste', pasteCardImage))
+onBeforeUnmount(() => {
+  document.removeEventListener('paste', pasteCardImage)
+  clearCardImage()
+  board.value = null
+})
 </script>
 
 <template>
   <main class="workspace dotted-canvas">
+    <input
+      ref="imageInput"
+      type="file"
+      :accept="IMAGE_TYPES.join(',')"
+      aria-label="보드 이미지"
+      hidden
+      @change="selectCardImage"
+    >
     <header class="workspace-header">
       <div class="workspace-bar">
         <RouterLink class="board-brand workspace-back" :to="{ name: 'boards' }" aria-label="AI 여행 캔버스 · 내 보드">
@@ -148,6 +242,14 @@ onBeforeUnmount(() => { board.value = null })
           </ul>
         </div>
         <button
+          v-if="board.cards.length && !isCardFormOpen"
+          ref="imageButton"
+          class="button"
+          type="button"
+          :aria-describedby="imageError ? 'board-image-error' : undefined"
+          @click="chooseCardImage"
+        >이미지 파일 선택</button>
+        <button
           v-if="board.cards.length"
           ref="addCardButton"
           class="button primary"
@@ -155,16 +257,22 @@ onBeforeUnmount(() => { board.value = null })
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
           :disabled="isCardFormOpen"
-          @click="openCardForm"
+          @click="openCardForm()"
         >카드 추가</button>
       </div>
     </header>
 
     <p class="visually-hidden" role="status">{{ cardNotice }}</p>
+    <p
+      v-if="imageError && !isCardFormOpen && board?.cards.length"
+      id="board-image-error"
+      class="form-error workspace-image-error"
+      role="alert"
+    >{{ imageError }}</p>
     <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen }">
       <section v-if="board.cards.length" class="workspace-cards" aria-label="보드 카드">
         <article v-for="card in board.cards" :key="card.cardId" class="board-tile">
-          <img v-if="card.imageUrl" class="workspace-photo" :src="card.imageUrl" alt="" loading="lazy">
+          <img v-if="card.imageUrl" class="workspace-photo" :src="card.imageUrl" alt="카드에 첨부한 이미지" loading="lazy">
           <div class="board-info">
             <h2>{{ card.nameDesc || card.category }}</h2>
             <small>
@@ -182,26 +290,41 @@ onBeforeUnmount(() => { board.value = null })
             <path d="m4 17 4-4 3 3 4-5 5 6" />
           </svg>
         </div>
-        <h2>{{ isCardFormOpen ? '아직 카드가 없어요.' : '찾아 둔 장소를 카드에 담으세요' }}</h2>
-        <p v-if="!isCardFormOpen" class="help">카테고리만 골라도 저장됩니다.</p>
-        <button
-          v-if="!isCardFormOpen"
-          ref="addCardButton"
-          class="button primary"
-          type="button"
-          aria-expanded="false"
-          @click="openCardForm"
-        >카드 추가</button>
+        <h2>{{ isCardFormOpen ? '아직 카드가 없어요.' : '찾아 둔 장소를 붙여 넣으세요' }}</h2>
+        <template v-if="!isCardFormOpen">
+          <p class="help">이미지를 <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>V</kbd>로 붙여넣으세요. 카테고리만 골라도 저장됩니다.</p>
+          <div class="empty-actions">
+            <button
+              ref="imageButton"
+              class="button primary"
+              type="button"
+              :aria-describedby="imageError ? 'board-image-error' : undefined"
+              @click="chooseCardImage"
+            >이미지 파일 선택</button>
+            <button
+              ref="addCardButton"
+              class="button quiet"
+              type="button"
+              aria-expanded="false"
+              @click="openCardForm()"
+            >카드 추가</button>
+          </div>
+          <p v-if="imageError" id="board-image-error" class="form-error" role="alert">{{ imageError }}</p>
+        </template>
       </section>
 
       <BoardCardForm
         v-if="isCardFormOpen"
         :is-saving="isSavingCard"
+        :image-preview="cardImage?.preview"
+        :image-error="imageError"
         :field-errors="cardFieldErrors"
         :save-error="cardSaveError"
         @submit="saveCard"
         @cancel="closeCardForm"
         @clear-error="clearCardError"
+        @choose-image="chooseCardImage"
+        @remove-image="clearCardImage"
       />
     </div>
     <section v-else class="workspace-state">
@@ -227,6 +350,7 @@ onBeforeUnmount(() => { board.value = null })
 }
 .workspace-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .workspace-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.workspace-image-error { align-self: flex-end; margin-top: 8px; }
 .workspace-bar {
   display: flex;
   flex-wrap: wrap;
@@ -276,7 +400,9 @@ onBeforeUnmount(() => { board.value = null })
 .workspace-state h1, .workspace-state h2 { font-size: 22px; font-weight: 800; }
 .workspace-empty { padding-block-end: clamp(32px, 12vh, 120px); }
 .workspace-empty h2 { font-size: 24px; }
-.workspace-empty .help { margin-bottom: 6px; }
+.workspace-empty .help { max-width: 420px; margin-bottom: 6px; }
+.workspace-empty kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font: inherit; }
+.empty-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
 .empty-card {
   display: grid;
   flex: none;
