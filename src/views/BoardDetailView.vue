@@ -174,8 +174,16 @@ onBeforeUnmount(() => { board.value = null })
           </div>
         </article>
       </section>
-      <section v-else class="workspace-state">
-        <h2>아직 카드가 없어요.</h2>
+      <section v-else class="workspace-state" :class="{ 'workspace-empty': !isCardFormOpen }">
+        <div v-if="!isCardFormOpen" class="empty-card" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="9" cy="9" r="1.4" />
+            <path d="m4 17 4-4 3 3 4-5 5 6" />
+          </svg>
+        </div>
+        <h2>{{ isCardFormOpen ? '아직 카드가 없어요.' : '찾아 둔 장소를 카드에 담으세요' }}</h2>
+        <p v-if="!isCardFormOpen" class="help">카테고리만 골라도 저장됩니다.</p>
         <button
           v-if="!isCardFormOpen"
           ref="addCardButton"
@@ -266,6 +274,22 @@ onBeforeUnmount(() => { board.value = null })
   text-align: center;
 }
 .workspace-state h1, .workspace-state h2 { font-size: 22px; font-weight: 800; }
+.workspace-empty { padding-block-end: clamp(32px, 12vh, 120px); }
+.workspace-empty h2 { font-size: 24px; }
+.workspace-empty .help { margin-bottom: 6px; }
+.empty-card {
+  display: grid;
+  flex: none;
+  width: 170px;
+  height: 214px;
+  margin-bottom: 12px;
+  place-items: center;
+  border: 2px dashed #cdb3a4;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 50%);
+  color: #b8998a;
+  rotate: -3deg;
+}
 .workspace-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px));
