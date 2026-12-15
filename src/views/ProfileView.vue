@@ -1,4 +1,5 @@
 <script setup>
+// 가입 정보를 표시하고 닉네임 수정과 회원 탈퇴를 처리합니다.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
@@ -11,19 +12,23 @@ const JOIN_DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', t
 
 const router = useRouter()
 const session = useSession()
+// 닉네임 편집값과 일반 계정의 탈퇴 확인용 비밀번호입니다.
 const nickname = ref(session.account?.nickname ?? '')
 const currentPassword = ref('')
+// 입력 칸 오류와 요청 전체에 대한 안내 상태를 구분합니다.
 const nicknameError = ref('')
 const saveError = ref('')
 const saveMessage = ref('')
 const passwordError = ref('')
 const withdrawalError = ref('')
+// 각 요청이 처리되는 동안 해당 폼의 중복 제출을 막습니다.
 const isSaving = ref(false)
 const isWithdrawing = ref(false)
 const nicknameInput = useTemplateRef('nicknameInput')
 const passwordInput = useTemplateRef('passwordInput')
 const withdrawDialog = useTemplateRef('withdrawDialog')
 
+// 일반 계정에만 아이디와 탈퇴 비밀번호 입력을 표시합니다.
 const isLocal = computed(() => session.account?.provider === 'LOCAL')
 const joinDate = computed(() => session.account?.createdAt?.slice(0, 10))
 const formattedJoinDate = computed(() => joinDate.value
@@ -36,6 +41,7 @@ function clearSaveFeedback() {
   saveMessage.value = ''
 }
 
+// 세션이 끝났거나 재인증이 필요하면 계정 정보를 비우고 로그인으로 이동합니다.
 async function redirectIfSessionEnded(error) {
   if (!(error instanceof ApiError) || (error.status !== 401 && error.body.code !== 'ERR_ONBOARDING_REQUIRED')) {
     return false
@@ -52,6 +58,7 @@ async function showNicknameError(message) {
   nicknameInput.value?.focus()
 }
 
+// 닉네임 검증 후 서버에 저장하고 응답의 계정 정보를 화면에 반영합니다.
 async function saveNickname() {
   if (isSaving.value) return
   clearSaveFeedback()
@@ -78,6 +85,7 @@ async function saveNickname() {
   }
 }
 
+// 확인 창을 다시 열 때 비밀번호나 이전 오류가 남지 않게 합니다.
 function clearWithdrawalForm() {
   currentPassword.value = ''
   passwordError.value = ''
@@ -104,6 +112,7 @@ async function showPasswordError(message) {
   passwordInput.value?.focus()
 }
 
+// 탈퇴 요청을 마친 뒤 확인 창을 닫고 로그인 화면에서 완료를 알립니다.
 async function submitWithdrawal() {
   if (isWithdrawing.value) return
   passwordError.value = ''

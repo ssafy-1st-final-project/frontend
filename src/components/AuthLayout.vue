@@ -1,9 +1,12 @@
 <script setup>
+// 계정 화면에 공통으로 쓰는 여행 카드 배경과 폼 배치입니다.
 import { onMounted, onUnmounted, ref } from 'vue'
 import BrandMark from './BrandMark.vue'
 
 const hero = ref()
+// 왼쪽 영역의 크기에 맞춰 예시 카드 전체를 축소하는 비율입니다.
 const scale = ref(1)
+// 배경 미리보기에만 쓰이는 예시 카드와 고정 배치입니다.
 const previewCards = [
   { memo: '협재 해변 노을', category: '관광지', location: '한림읍 협재리', author: '지', color: '#7c5cff', photo: 'linear-gradient(175deg,#ffd08a,#f08a6c 50%,#6b5fa8)', x: 60, y: 150, tilt: -6 },
   { memo: '성산일출봉 일출 보고 싶어', category: '관광지', location: '성산읍', author: '영', color: '#e8457c', photo: 'linear-gradient(165deg,#ffb27a,#f26b5b 55%,#4e5f9c)', x: 250, y: 90, tilt: 4 },
@@ -14,6 +17,7 @@ const previewCards = [
 ]
 
 let observer
+// 레이아웃 크기가 변할 때마다 카드 미리보기의 배율을 갱신합니다.
 onMounted(() => {
   if (!hero.value) return
   observer = new ResizeObserver(([{ contentRect }]) => {

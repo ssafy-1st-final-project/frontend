@@ -1,3 +1,4 @@
+// 개발 서버와 미리보기에서 Vue 플러그인과 백엔드 프록시를 설정합니다.
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, loadEnv } from 'vite'
 

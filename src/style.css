@@ -1,3 +1,4 @@
+/* 공통 색상과 기본 글꼴을 정의합니다. */
 :root {
   --sky: #f8ece3;
   --sky-dot: #e6cdbf;
@@ -38,6 +39,7 @@ button:not(:disabled) { cursor: pointer; }
   background: var(--basalt);
 }
 
+/* 계정 화면의 좌우 배치와 여행 카드 미리보기입니다. */
 .auth-layout { min-height: 100dvh; display: grid; grid-template-columns: 1.15fr 1fr; }
 .auth-hero { position: relative; overflow: hidden; }
 .auth-brand, .board-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; }
@@ -83,6 +85,7 @@ button:not(:disabled) { cursor: pointer; }
 .auth-side { display: grid; place-items: center; background: var(--paper); padding: 28px 40px; }
 .auth-box { width: min(380px, 100%); display: grid; gap: 18px; }
 .auth-box h1 { font-size: 34px; font-weight: 800; line-height: 1.22; letter-spacing: -0.03em; }
+/* 계정 폼에서 공유하는 입력, 안내 문구, 버튼입니다. */
 .account-form { display: grid; gap: 12px; }
 .account-link { width: fit-content; color: inherit; font-weight: 700; text-underline-offset: 3px; }
 .account-note { padding: 10px 12px; border-radius: 8px; background: var(--sky); }
@@ -121,6 +124,7 @@ button:not(:disabled) { cursor: pointer; }
 }
 .kakao-button svg { fill: #000; }
 
+/* 내 보드 화면의 헤더와 보드 목록입니다. */
 .board-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; padding: 12px 28px; }
 .board-account { display: flex; align-items: center; gap: 10px; }
 .account-name { overflow-wrap: anywhere; }

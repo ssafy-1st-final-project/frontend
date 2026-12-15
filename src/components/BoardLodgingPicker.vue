@@ -1,8 +1,11 @@
 <script setup>
+// 보드 생성 폼에서 예시 숙소를 검색하고 선택·해제합니다.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 
+// 보드 생성 폼과 공유하는 숙소 선택값이며, 비워 두면 null입니다.
 const selected = defineModel({ type: Object, default: null })
 
+// 장소 검색 API가 연결되기 전 화면 검증에 사용하는 데이터입니다.
 const SAMPLE_LODGINGS = [
   { id: 'hamdeok', name: '함덕 바다 호텔', address: '제주시 조천읍 함덕리' },
   { id: 'aewol', name: '애월 노을 펜션', address: '제주시 애월읍 애월리' },
@@ -13,11 +16,13 @@ const isSearching = ref(false)
 const keyword = ref('')
 const searchInput = useTemplateRef('searchInput')
 const searchButton = useTemplateRef('searchButton')
+// 숙소 이름과 주소를 대상으로 띄어쓰기와 무관하게 검색합니다.
 const matches = computed(() => {
   const query = keyword.value.replace(/\s+/g, '')
   return SAMPLE_LODGINGS.filter(({ name, address }) => `${name}${address}`.replace(/\s+/g, '').includes(query))
 })
 
+// 검색 영역을 열고 검색 입력 칸으로 포커스를 옮깁니다.
 async function toggleSearch() {
   isSearching.value = !isSearching.value
   keyword.value = ''
@@ -27,6 +32,7 @@ async function toggleSearch() {
   searchInput.value?.focus()
 }
 
+// 선택값을 폼에 반영하고, null을 받으면 선택을 해제합니다.
 async function selectLodging(lodging) {
   selected.value = lodging
   isSearching.value = false
