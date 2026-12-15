@@ -60,13 +60,12 @@ onMounted(loadBoards)
     <h1>내 보드</h1>
     <p v-if="logoutError" class="form-error" role="alert">{{ logoutError }}</p>
     <div class="board-grid">
-      <button class="board-new" type="button" disabled>
+      <RouterLink class="board-new" :to="{ name: 'board-create' }">
         <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
         </svg>
         <span>새 보드 만들기</span>
-        <small>준비 중</small>
-      </button>
+      </RouterLink>
       <article v-for="board in boards" :key="board.boardId" class="board-tile">
         <div class="board-thumb dotted-canvas" aria-hidden="true"></div>
         <div class="board-info">
