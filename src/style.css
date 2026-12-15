@@ -124,6 +124,7 @@ button:not(:disabled) { cursor: pointer; }
 .board-account { display: flex; align-items: center; gap: 10px; }
 .account-name { overflow-wrap: anywhere; }
 .board-account .button { flex: none; }
+.board-account a.button { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
 .account-initial { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border: 2px solid white; border-radius: 50%; background: #e8457c; color: white; font-size: 12px; font-weight: 800; }
 .board-main { max-width: 1180px; margin: 0 auto; padding: 12px 28px 40px; }
 .board-main h1 { margin: 8px 0 20px; font-size: 28px; font-weight: 800; }

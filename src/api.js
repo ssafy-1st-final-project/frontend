@@ -20,15 +20,27 @@ export async function request(path, options) {
   return response.json()
 }
 
-export async function post(path, body) {
+async function change(method, path, body) {
   const { headerName, token } = await request('/auth/csrf')
   const headers = new Headers({ [headerName]: token })
   if (body instanceof URLSearchParams) {
-    await fetchApi(path, { method: 'POST', headers, body })
-    return
+    return fetchApi(path, { method, headers, body })
   }
-  if (body) headers.set('Content-Type', 'application/json')
-  await fetchApi(path, { method: 'POST', headers, body: JSON.stringify(body) })
+  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  return fetchApi(path, { method, headers, body: JSON.stringify(body) })
+}
+
+export async function post(path, body) {
+  await change('POST', path, body)
+}
+
+export async function patch(path, body) {
+  const response = await change('PATCH', path, body)
+  return response.json()
+}
+
+export async function remove(path, body) {
+  await change('DELETE', path, body)
 }
 
 export function requestMessage(error) {
