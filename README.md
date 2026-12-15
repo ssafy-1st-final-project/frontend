@@ -50,7 +50,7 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
 | `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
 | `/boards/new` | 새 여행 보드의 입력을 검증하고 서버에 저장한 뒤 상세 화면을 엽니다. 장소 목록에서 숙소를 선택하거나 비워 둘 수 있습니다. |
-| `/boards/:boardId` | 멤버 전용 보드 상세 화면입니다. 여행 기간, 하루 활동 시간, 선택한 숙소, 멤버, 기존 카드를 표시합니다. |
+| `/boards/:boardId` | 멤버 전용 보드 상세에서 여행 정보와 카드를 봅니다. 카드 추가 패널에서 카테고리와 선택 항목인 이름·메모를 입력해 저장할 수 있습니다. |
 | `/profile` | 로그인 방식과 가입일, 일반 계정의 아이디를 표시합니다. 닉네임을 저장하거나 확인 후 탈퇴할 수 있습니다. |
 
 | 요청 | 프런트엔드에서 사용하는 값 |
@@ -66,6 +66,7 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `GET /api/v1/places?keyword=&contentTypeId=32` | 이름이나 주소로 등록된 숙소를 검색합니다. 응답의 `placeId`를 선택값으로 사용합니다. |
 | `POST /api/v1/boards` | 선택한 숙소 ID를 `lodgingPlaceId`로 보내고 응답의 `boardId`로 상세 화면을 엽니다. |
 | `GET /api/v1/boards/{boardId}` | 보드 정보와 멤버, 활성 카드를 조회합니다. 비멤버는 내 보드로 돌아갑니다. |
+| `POST /api/v1/boards/{boardId}/cards` | `category`와 입력한 경우 `nameDesc`를 보냅니다. 저장 응답의 카드를 화면에 추가합니다. |
 | `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
 
 카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.

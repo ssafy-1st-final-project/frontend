@@ -1,0 +1,171 @@
+<script setup>
+// 보드 카드의 카테고리와 이름·메모를 입력받아 저장할 값을 전달합니다.
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
+
+const props = defineProps({
+  isSaving: { type: Boolean, default: false },
+  fieldErrors: { type: Object, required: true },
+  saveError: { type: String, default: '' },
+})
+const emit = defineEmits(['submit', 'cancel', 'clear-error'])
+
+const CATEGORIES = ['관광지', '음식·카페', '체험', '쇼핑', '숙소', '기타']
+const MAX_MEMO_LENGTH = 500
+const category = ref('')
+const nameDesc = ref('')
+const hasSubmitted = ref(false)
+const categoryGroup = useTemplateRef('categoryGroup')
+const memoInput = useTemplateRef('memoInput')
+
+const memo = computed(() => nameDesc.value.trim())
+const isMemoTooLong = computed(() => [...memo.value].length > MAX_MEMO_LENGTH)
+const categoryError = computed(() => props.fieldErrors.category
+  || (hasSubmitted.value && !category.value ? '카테고리를 골라야 저장됩니다.' : ''))
+const memoError = computed(() => props.fieldErrors.nameDesc
+  || (isMemoTooLong.value ? '이름과 메모를 500자 이하로 입력해 주세요.' : ''))
+
+function focusCategory() {
+  const group = categoryGroup.value
+  const radio = group?.querySelector('input:checked') ?? group?.querySelector('input')
+  radio?.focus()
+}
+
+// 필수값과 메모 길이를 확인한 다음, 비워 둔 메모는 요청에서 생략합니다.
+function submit() {
+  if (props.isSaving) return
+  hasSubmitted.value = true
+  if (!category.value) {
+    focusCategory()
+    return
+  }
+  if (isMemoTooLong.value) {
+    memoInput.value?.focus()
+    return
+  }
+  const draft = { category: category.value }
+  if (memo.value) draft.nameDesc = memo.value
+  emit('submit', draft)
+}
+
+function cancel() {
+  if (!props.isSaving) emit('cancel')
+}
+
+watch(() => props.fieldErrors, (errors) => {
+  if (errors.category) focusCategory()
+  else if (errors.nameDesc) memoInput.value?.focus()
+}, { flush: 'post' })
+
+onMounted(focusCategory)
+</script>
+
+<template>
+  <aside id="board-card-entry" class="card-panel" aria-labelledby="card-panel-title">
+    <form :aria-busy="isSaving" novalidate @submit.prevent="submit" @keydown.esc.stop="cancel">
+      <header class="card-panel-header">
+        <h2 id="card-panel-title">카드 추가</h2>
+      </header>
+      <div class="card-panel-body">
+        <fieldset ref="categoryGroup" class="category-group" :disabled="isSaving">
+          <legend>카테고리 <span class="required" aria-hidden="true">*</span></legend>
+          <div class="category-options" :class="{ invalid: categoryError }">
+            <label v-for="option in CATEGORIES" :key="option" class="category-option">
+              <input
+                v-model="category"
+                class="visually-hidden"
+                name="card-category"
+                type="radio"
+                :value="option"
+                required
+                :aria-invalid="Boolean(categoryError)"
+                :aria-describedby="categoryError ? 'card-category-error' : undefined"
+                @change="emit('clear-error', 'category')"
+              >
+              <span>{{ option }}</span>
+            </label>
+          </div>
+          <p v-if="categoryError" id="card-category-error" class="form-error" role="alert">{{ categoryError }}</p>
+        </fieldset>
+
+        <div class="field">
+          <label for="card-memo">이름과 메모 <span class="optional">선택</span></label>
+          <textarea
+            id="card-memo"
+            ref="memoInput"
+            v-model="nameDesc"
+            rows="3"
+            placeholder="성산 근처 바다 보이는 카페, 저녁에"
+            :disabled="isSaving"
+            :aria-invalid="Boolean(memoError)"
+            :aria-describedby="memoError ? 'card-memo-error' : 'card-memo-help'"
+            @input="emit('clear-error', 'nameDesc')"
+          ></textarea>
+          <p v-if="memoError" id="card-memo-error" class="form-error" role="alert">{{ memoError }}</p>
+          <p v-else id="card-memo-help" class="help">지역 이름을 적으면 AI가 권역을 정할 때 참고해요.</p>
+        </div>
+      </div>
+      <footer class="card-panel-footer">
+        <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
+        <div class="card-panel-actions">
+          <button type="button" class="button quiet" :disabled="isSaving" @click="cancel">취소</button>
+          <button type="submit" class="button primary" :disabled="isSaving">{{ isSaving ? '저장 중…' : '저장' }}</button>
+        </div>
+      </footer>
+    </form>
+  </aside>
+</template>
+
+<style scoped>
+.card-panel {
+  min-height: 0;
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.card-panel form { height: 100%; display: flex; flex-direction: column; }
+.card-panel-header { padding: 18px 20px 0; }
+.card-panel-header h2 { font-size: 17px; font-weight: 800; }
+.card-panel-body { display: grid; align-content: start; gap: 18px; flex: 1; overflow: auto; padding: 18px 20px; }
+.category-group { min-width: 0; margin: 0; padding: 0; border: 0; }
+.category-group legend { margin-bottom: 8px; padding: 0; font-size: 13px; font-weight: 800; }
+.required { color: var(--error); }
+.optional { color: var(--muted); font-weight: 400; }
+.category-options { display: flex; flex-wrap: wrap; gap: 6px; border-radius: 10px; }
+.category-options.invalid { outline: 1px solid var(--error); outline-offset: 4px; }
+.category-option { position: relative; }
+.category-option span {
+  display: block;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.category-option input:not(:disabled) + span { cursor: pointer; }
+.category-option input:checked + span { border-color: var(--basalt); background: var(--basalt); color: var(--paper); }
+.category-option input:focus-visible + span { outline: 2px solid var(--basalt); outline-offset: 2px; }
+.category-group .form-error { margin-top: 9px; }
+.field textarea {
+  display: block;
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+}
+.field textarea[aria-invalid='true'] { border-color: var(--error); }
+.card-panel-footer { padding: 12px 16px; border-top: 1px solid var(--line); }
+.card-panel-footer .form-error { margin-bottom: 8px; overflow-wrap: anywhere; }
+.card-panel-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+
+@media (max-width: 680px) {
+  .card-panel { grid-row: 1; }
+  .card-panel form { height: auto; }
+}
+</style>

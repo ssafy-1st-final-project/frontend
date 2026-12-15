@@ -95,6 +95,7 @@ button:not(:disabled) { cursor: pointer; }
 .field .help, .field .form-error { margin-top: 6px; }
 .help, .board-message { color: var(--muted); font-size: 12px; }
 .form-error { color: var(--error); font-size: 13px; font-weight: 700; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .button {
   min-height: 36px;

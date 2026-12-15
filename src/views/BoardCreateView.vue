@@ -254,7 +254,6 @@ async function submit() {
 .title-field h1 { color: var(--muted); font-size: 13px; font-weight: 800; letter-spacing: normal; }
 .title-field input { height: 54px; padding: 0; border-width: 0 0 2px; border-radius: 0; font-size: 26px; font-weight: 800; }
 .title-field input::placeholder { color: var(--muted); opacity: 1; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .region { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
 .region svg { color: #c5275f; }
 .time-field { min-width: 0; margin: 0; padding: 0; border: 0; }
