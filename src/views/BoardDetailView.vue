@@ -188,7 +188,7 @@ async function saveCard(draft) {
       return
     }
     const field = error instanceof ApiError ? error.body.field : null
-    if (field === 'category' || field === 'nameDesc') {
+    if (field === 'category' || field === 'nameDesc' || field === 'placeId') {
       cardFieldErrors.value = { [field]: requestMessage(error) }
     } else if (field === 'file' || field === 'imageId') {
       // 서버가 이미지 참조를 거부하면 다음 저장 시 같은 로컬 파일을 다시 올릴 수 있습니다.
