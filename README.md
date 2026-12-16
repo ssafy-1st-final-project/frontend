@@ -35,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-Vite는 브라우저의 `/api` 요청과 카카오 인증 시작·콜백을 기본적으로 `http://127.0.0.1:8080`으로 전달합니다. 백엔드를 Swagger와 함께 8081에서 실행했다면 `frontend/.env.local`에 아래 값을 설정한 뒤 개발 서버를 시작합니다.
+Vite는 브라우저의 `/api` 요청, `/ws` 연결과 카카오 인증 시작·콜백을 기본적으로 `http://127.0.0.1:8080`으로 전달합니다. 백엔드를 Swagger와 함께 8081에서 실행했다면 `frontend/.env.local`에 아래 값을 설정한 뒤 개발 서버를 시작합니다.
 
 ```dotenv
 API_PROXY_TARGET=http://127.0.0.1:8081
@@ -69,6 +69,7 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `POST /api/v1/boards/{boardId}/images` | 카드 저장 시 PNG·JPEG·WebP 이미지 한 장을 최대 5MB까지 `file` 필드로 보내고 `imageId`를 받습니다. |
 | `POST /api/v1/boards/{boardId}/cards` | `category`와 빈 자리에 놓을 좌표를 보냅니다. 메모·이미지·장소는 입력한 경우 함께 보냅니다. |
 | `PATCH /api/v1/cards/{cardId}` | 현재 `version`과 수정한 필드를 보냅니다. 카드 이동 시에는 최종 좌표만 보냅니다. `409 ERR_CARD_VERSION`이면 최신 카드 정보를 확인한 뒤 다시 수정하거나 이동합니다. |
+| `/ws` · `/topic/boards/{boardId}` | 로그인 세션의 CSRF 값으로 STOMP에 연결하고 열린 보드의 카드 이벤트를 구독합니다. 재연결 후 보드 상세를 다시 조회합니다. |
 | `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
 
 카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
@@ -82,4 +83,6 @@ npm run preview
 
 `npm run build`는 `dist/`에 프로덕션 파일을 생성합니다. `npm run preview`는 빌드 결과를 로컬에서 확인하고 개발 서버와 같은 `/api` 프록시 설정을 사용합니다.
 
-배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다. 카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/profile`에는 앱의 `index.html`을 제공합니다.
+배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다.
+`/ws`는 브라우저가 보낸 `Host`와 `Origin`을 유지한 채 WebSocket 업그레이드를 전달합니다.
+카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/profile`에는 앱의 `index.html`을 제공합니다.

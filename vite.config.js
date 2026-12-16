@@ -8,6 +8,8 @@ export default defineConfig(({ mode }) => {
   const oauthProxy = { target: API_PROXY_TARGET, changeOrigin: false }
   const proxy = {
     '/api': { target: API_PROXY_TARGET, changeOrigin: true },
+    // 브라우저 출처를 유지해 백엔드가 WebSocket의 동일 출처를 확인합니다.
+    '/ws': { target: API_PROXY_TARGET, ws: true },
     '/oauth2/authorization/kakao': oauthProxy,
     '/login/oauth2/code/kakao': oauthProxy,
   }
