@@ -1,4 +1,4 @@
-// 여행 보드와 보드 카드 요청을 공통 API 처리에 연결합니다.
+// 여행 보드와 카드·이미지 요청을 공통 API 처리에 연결합니다.
 import { postJson, request } from '../api'
 
 // 보드를 저장하고 생성된 보드의 식별자를 받습니다.
@@ -19,4 +19,11 @@ export function requestBoard(boardId, signal) {
 // 보드에 카드를 저장하고 화면에 표시할 카드 정보를 받습니다.
 export function createBoardCard(boardId, card) {
   return postJson(`/boards/${encodeURIComponent(boardId)}/cards`, card)
+}
+
+// 선택한 이미지 한 장을 보내 카드에 연결할 이미지 ID를 받습니다.
+export function uploadBoardImage(boardId, file) {
+  const body = new FormData()
+  body.append('file', file)
+  return postJson(`/boards/${encodeURIComponent(boardId)}/images`, body)
 }

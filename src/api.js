@@ -27,7 +27,8 @@ export async function request(path, options) {
 async function change(method, path, body) {
   const { headerName, token } = await request('/auth/csrf')
   const headers = new Headers({ [headerName]: token })
-  if (body instanceof URLSearchParams) {
+  // 폼 데이터의 Content-Type과 multipart 경계는 브라우저가 지정합니다.
+  if (body instanceof URLSearchParams || body instanceof FormData) {
     return fetchApi(path, { method, headers, body })
   }
   if (body !== undefined) headers.set('Content-Type', 'application/json')
@@ -39,7 +40,7 @@ export async function post(path, body) {
   await change('POST', path, body)
 }
 
-// 온보딩처럼 POST 성공 응답의 JSON이 필요할 때 사용합니다.
+// POST 성공 응답의 JSON이 필요할 때 사용합니다.
 export async function postJson(path, body) {
   const response = await change('POST', path, body)
   return response.json()
