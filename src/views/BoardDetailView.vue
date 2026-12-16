@@ -111,6 +111,28 @@ function pasteCardImage(event) {
   previewCardImage(file)
 }
 
+// 보드 위에 파일을 놓을 수 있게 하고 브라우저가 파일을 직접 여는 동작을 막습니다.
+function allowCardImageDrop(event) {
+  const transfer = event.dataTransfer
+  if (!transfer?.types.includes('Files')) return
+  event.preventDefault()
+  transfer.dropEffect = board.value && !isSavingCard.value ? 'copy' : 'none'
+}
+
+function dropCardImage(event) {
+  const transfer = event.dataTransfer
+  if (!transfer?.types.includes('Files')) return
+  event.preventDefault()
+  if (!board.value || isSavingCard.value) return
+
+  const { files } = transfer
+  if (files.length > 1) {
+    imageError.value = '이미지를 한 번에 한 장씩 놓아 주세요.'
+    return
+  }
+  if (files.length === 1) previewCardImage(files[0])
+}
+
 function clearCardImage() {
   if (cardImage.value) URL.revokeObjectURL(cardImage.value.preview)
   cardImage.value = null
@@ -211,7 +233,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="workspace dotted-canvas">
+  <main class="workspace dotted-canvas" @dragover="allowCardImageDrop" @drop="dropCardImage">
     <input
       ref="imageInput"
       type="file"
@@ -292,7 +314,10 @@ onBeforeUnmount(() => {
         </div>
         <h2>{{ isCardFormOpen ? '아직 카드가 없어요.' : '찾아 둔 장소를 붙여 넣으세요' }}</h2>
         <template v-if="!isCardFormOpen">
-          <p class="help">이미지를 <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>V</kbd>로 붙여넣으세요. 카테고리만 골라도 저장됩니다.</p>
+          <p class="help">
+            이미지를 끌어다 놓거나 <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>V</kbd>로 붙여넣으세요.
+            카테고리만 골라도 저장됩니다.
+          </p>
           <div class="empty-actions">
             <button
               ref="imageButton"
