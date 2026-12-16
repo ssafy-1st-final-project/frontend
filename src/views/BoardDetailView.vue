@@ -1,12 +1,14 @@
 <script setup>
-// 보드 상세를 불러오고 선택한 이미지와 새 카드를 저장합니다.
+// 보드 상세를 불러오고 카드 추가·수정·이동을 서버에 저장합니다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
-import { createBoardCard, requestBoard, uploadBoardImage } from '../api/boards'
+import { createBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
+import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
+import { cardPosition, nextCardPosition } from '../utils/cardPositions'
 
 const props = defineProps({
   boardId: { type: String, required: true },
@@ -22,16 +24,22 @@ const status = ref('loading')
 const retries = ref(0)
 const isCardFormOpen = ref(false)
 const isSavingCard = ref(false)
+const editingCard = shallowRef(null)
+const needsCardReload = ref(false)
+const pendingMove = shallowRef(null)
+const moveError = ref('')
 const cardFieldErrors = ref({})
 const cardSaveError = ref('')
 const cardNotice = ref('')
 // 편집 중에만 미리보기를 유지하고, 업로드 성공 뒤에는 재시도에 쓸 이미지 ID를 보관합니다.
 const cardImage = shallowRef(null)
+const isImageRemoved = ref(false)
 const imageError = ref('')
 const imageInput = useTemplateRef('imageInput')
 const imageButton = useTemplateRef('imageButton')
 const addCardButton = useTemplateRef('addCardButton')
 let cardFormOrigin = 'card'
+let editTrigger = null
 
 const travelPeriod = computed(() => {
   if (!board.value) return ''
@@ -39,6 +47,8 @@ const travelPeriod = computed(() => {
   return startDate === endDate ? startDate : `${startDate} ~ ${endDate}`
 })
 const memberNames = computed(() => new Map(board.value?.members.map(member => [member.memberId, member.nickname])))
+const formImagePreview = computed(() => cardImage.value?.preview
+  ?? (isImageRemoved.value ? '' : editingCard.value?.imageUrl ?? ''))
 
 // 카드 입력을 열고 이전 입력에서 표시한 안내를 비웁니다.
 function openCardForm(origin = 'card') {
@@ -46,21 +56,35 @@ function openCardForm(origin = 'card') {
   cardSaveError.value = ''
   cardNotice.value = ''
   imageError.value = ''
+  moveError.value = ''
+  needsCardReload.value = false
   cardFormOrigin = origin
   isCardFormOpen.value = true
 }
 
+function editCard(card, trigger) {
+  if (isCardFormOpen.value || isSavingCard.value) return
+  editingCard.value = card
+  editTrigger = trigger
+  openCardForm('edit')
+}
+
 async function closeCardForm() {
   const focusButton = cardFormOrigin === 'image' ? imageButton : addCardButton
+  const previousTrigger = editTrigger
   isCardFormOpen.value = false
+  editingCard.value = null
+  editTrigger = null
+  needsCardReload.value = false
   clearCardImage()
   await nextTick()
-  focusButton.value?.focus()
+  if (previousTrigger?.isConnected) previousTrigger.focus()
+  else focusButton.value?.focus()
 }
 
 function clearCardError(field) {
   delete cardFieldErrors.value[field]
-  cardSaveError.value = ''
+  if (!needsCardReload.value) cardSaveError.value = ''
 }
 
 // 파일이나 클립보드 이미지 한 장을 확인한 뒤 카드 입력에 미리보기를 띄웁니다.
@@ -136,7 +160,13 @@ function dropCardImage(event) {
 function clearCardImage() {
   if (cardImage.value) URL.revokeObjectURL(cardImage.value.preview)
   cardImage.value = null
+  isImageRemoved.value = false
   imageError.value = ''
+}
+
+function removeCardImage() {
+  clearCardImage()
+  isImageRemoved.value = Boolean(editingCard.value?.imageUrl)
 }
 
 // 조회나 저장 중 접근 권한이 사라지면 해당 안내 화면으로 이동합니다.
@@ -155,30 +185,97 @@ async function redirectForBoardAccess(error) {
   return true
 }
 
-// 저장에 성공한 카드만 보드에 추가하고, 이미 다른 보드를 열었다면 응답을 적용하지 않습니다.
+function replaceCard(currentBoard, card) {
+  const index = currentBoard.cards.findIndex(item => item.cardId === card.cardId)
+  if (index !== -1) currentBoard.cards.splice(index, 1, card)
+}
+
+// 충돌하거나 카드가 사라졌을 때 해당 카드만 최신 보드 상세 응답으로 맞춥니다.
+async function refreshCard(currentBoard, cardId) {
+  const detail = await requestBoard(currentBoard.boardId)
+  if (board.value !== currentBoard) return null
+  const card = detail.cards.find(item => item.cardId === cardId)
+  if (card) replaceCard(currentBoard, card)
+  else currentBoard.cards = currentBoard.cards.filter(item => item.cardId !== cardId)
+  return card ?? null
+}
+
+async function reloadEditingCard() {
+  const currentBoard = board.value
+  const cardId = editingCard.value?.cardId
+  if (!currentBoard || cardId == null || isSavingCard.value) return
+
+  isSavingCard.value = true
+  try {
+    const latest = await refreshCard(currentBoard, cardId)
+    if (board.value !== currentBoard) return
+    if (!latest) {
+      isSavingCard.value = false
+      await closeCardForm()
+      moveError.value = '카드를 찾을 수 없어요.'
+      return
+    }
+    editingCard.value = latest
+    clearCardImage()
+    openCardForm('edit')
+  } catch (error) {
+    if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    cardSaveError.value = requestMessage(error)
+  } finally {
+    if (board.value === currentBoard) isSavingCard.value = false
+  }
+}
+
+// 추가와 수정을 같은 패널에서 저장하고 서버가 반환한 카드로 보드를 갱신합니다.
 async function saveCard(draft) {
   const currentBoard = board.value
-  if (isSavingCard.value || !currentBoard) return
+  if (isSavingCard.value || needsCardReload.value || !currentBoard) return
 
   isSavingCard.value = true
   cardFieldErrors.value = {}
   cardSaveError.value = ''
   imageError.value = ''
   const image = cardImage.value
+  const editing = editingCard.value
   try {
     if (image && !image.imageId) {
       const uploaded = await uploadBoardImage(currentBoard.boardId, image.file)
       if (board.value !== currentBoard) return
       image.imageId = uploaded.imageId
     }
-    const payload = image ? { ...draft, imageId: image.imageId } : draft
-    const card = await createBoardCard(currentBoard.boardId, payload)
+    const payload = { ...draft }
+    if (image) payload.imageId = image.imageId
+    else if (isImageRemoved.value) payload.imageId = null
+    if (editing && Object.keys(payload).length === 0) {
+      isSavingCard.value = false
+      await closeCardForm()
+      return
+    }
+
+    if (editing) {
+      // 원점에 겹쳐 생성됐던 카드는 첫 수정 뒤에도 화면에서 보이던 자리를 유지합니다.
+      const index = currentBoard.cards.findIndex(card => card.cardId === editing.cardId)
+      const { x, y } = cardPosition(editing, index)
+      if (x !== editing.posX || y !== editing.posY) Object.assign(payload, { posX: x, posY: y })
+    }
+    const card = editing
+      ? await updateBoardCard(editing.cardId, { version: editing.version, ...payload })
+      : await createBoardCard(currentBoard.boardId, { ...payload, ...nextCardPosition(currentBoard.cards) })
     if (board.value !== currentBoard) return
-    currentBoard.cards.push(card)
-    cardNotice.value = '카드를 저장했어요.'
+    if (editing) replaceCard(currentBoard, card)
+    else currentBoard.cards.push(card)
+    cardNotice.value = editing ? '카드 수정을 저장했어요.' : '카드를 저장했어요.'
+    isSavingCard.value = false
     await closeCardForm()
   } catch (error) {
     if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    if (editing && error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+      needsCardReload.value = true
+      cardSaveError.value = error.status === 409
+        ? '다른 변경이 먼저 저장됐어요. 최신 카드를 불러오면 현재 입력은 초기화돼요.'
+        : '카드를 찾을 수 없어요. 최신 보드 상태를 확인해 주세요.'
+      return
+    }
     if (error instanceof ApiError && error.status === 404) {
       isCardFormOpen.value = false
       isSavingCard.value = false
@@ -202,12 +299,55 @@ async function saveCard(draft) {
   }
 }
 
+// 드래그 중에는 화면 좌표만 움직이고, 놓았을 때 카드 버전과 최종 좌표를 저장합니다.
+async function moveCard(card, position) {
+  const currentBoard = board.value
+  if (!currentBoard || isSavingCard.value || isCardFormOpen.value) return
+
+  isSavingCard.value = true
+  pendingMove.value = { cardId: card.cardId, position: { x: position.posX, y: position.posY } }
+  moveError.value = ''
+  cardNotice.value = ''
+  try {
+    const saved = await updateBoardCard(card.cardId, { version: card.version, ...position })
+    if (board.value !== currentBoard) return
+    replaceCard(currentBoard, saved)
+    cardNotice.value = '카드 위치를 저장했어요.'
+  } catch (error) {
+    if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
+      try {
+        const latest = await refreshCard(currentBoard, card.cardId)
+        if (board.value !== currentBoard) return
+        moveError.value = latest
+          ? '카드가 먼저 변경됐어요. 최신 위치에서 다시 옮겨 주세요.'
+          : '카드를 찾을 수 없어요.'
+      } catch (refreshError) {
+        if (board.value !== currentBoard || await redirectForBoardAccess(refreshError)) return
+        moveError.value = '최신 카드 위치를 불러오지 못했어요. 화면을 새로고침해 주세요.'
+      }
+    } else {
+      moveError.value = '카드 위치를 저장하지 못했어요. 다시 옮겨 주세요.'
+    }
+  } finally {
+    if (board.value === currentBoard) {
+      pendingMove.value = null
+      isSavingCard.value = false
+    }
+  }
+}
+
 // 보드를 다시 열거나 다른 ID로 이동하면 이전 응답이 새 화면에 섞이지 않도록 요청을 취소합니다.
 watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   isCardFormOpen.value = false
   isSavingCard.value = false
+  editingCard.value = null
+  editTrigger = null
+  needsCardReload.value = false
+  pendingMove.value = null
+  moveError.value = ''
   clearCardImage()
   cardNotice.value = ''
   board.value = null
@@ -268,6 +408,7 @@ onBeforeUnmount(() => {
           ref="imageButton"
           class="button workspace-bar"
           type="button"
+          :disabled="isSavingCard"
           :aria-describedby="imageError ? 'board-image-error' : undefined"
           @click="chooseCardImage"
         >이미지 파일 선택</button>
@@ -278,7 +419,7 @@ onBeforeUnmount(() => {
           type="button"
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
-          :disabled="isCardFormOpen"
+          :disabled="isCardFormOpen || isSavingCard"
           @click="openCardForm()"
         >이미지 없이 추가</button>
       </div>
@@ -292,18 +433,18 @@ onBeforeUnmount(() => {
       role="alert"
     >{{ imageError }}</p>
     <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen }">
-      <section v-if="board.cards.length" class="workspace-cards" aria-label="보드 카드">
-        <article v-for="card in board.cards" :key="card.cardId" class="board-tile">
-          <img v-if="card.imageUrl" class="workspace-photo" :src="card.imageUrl" alt="카드에 첨부한 이미지" loading="lazy">
-          <div class="board-info">
-            <h2>{{ card.nameDesc || card.category }}</h2>
-            <small>
-              <template v-if="card.nameDesc">{{ card.category }} · </template>
-              {{ memberNames.get(card.authorMemberId) ?? '알 수 없는 작성자' }}
-            </small>
-          </div>
-        </article>
-      </section>
+      <BoardCardCanvas
+        v-if="board.cards.length"
+        :cards="board.cards"
+        :member-names="memberNames"
+        :editing-id="editingCard?.cardId"
+        :form-open="isCardFormOpen"
+        :busy="isSavingCard"
+        :pending-move="pendingMove"
+        :move-error="moveError"
+        @edit-card="editCard"
+        @move-card="moveCard"
+      />
       <section v-else class="workspace-state" :class="{ 'workspace-empty': !isCardFormOpen }">
         <div v-if="!isCardFormOpen" class="empty-card" aria-hidden="true">
           <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -335,13 +476,17 @@ onBeforeUnmount(() => {
             >이미지 없이 추가</button>
           </div>
           <p v-if="imageError" id="board-image-error" class="form-error" role="alert">{{ imageError }}</p>
+          <p v-if="moveError" class="form-error" role="alert">{{ moveError }}</p>
         </template>
       </section>
 
       <BoardCardForm
         v-if="isCardFormOpen"
+        :key="editingCard ? `${editingCard.cardId}-${editingCard.version}` : 'new'"
+        :card="editingCard"
         :is-saving="isSavingCard"
-        :image-preview="cardImage?.preview"
+        :needs-reload="needsCardReload"
+        :image-preview="formImagePreview"
         :image-error="imageError"
         :field-errors="cardFieldErrors"
         :save-error="cardSaveError"
@@ -349,7 +494,8 @@ onBeforeUnmount(() => {
         @cancel="closeCardForm"
         @clear-error="clearCardError"
         @choose-image="chooseCardImage"
-        @remove-image="clearCardImage"
+        @remove-image="removeCardImage"
+        @reload="reloadEditingCard"
       />
     </div>
     <section v-else class="workspace-state">
@@ -444,19 +590,6 @@ onBeforeUnmount(() => {
   color: #b8998a;
   rotate: -3deg;
 }
-.workspace-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 220px));
-  align-content: start;
-  gap: 20px;
-  margin: 0 auto;
-  padding: 28px 12px;
-  width: min(1144px, 100%);
-  overflow-y: auto;
-}
-.workspace-photo { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--sky); }
-.workspace-cards h2 { white-space: pre-wrap; }
-
 @media (max-width: 680px) {
   .workspace { height: auto; min-height: 100dvh; }
   .workspace-content.with-card-form { grid-template-columns: minmax(0, 1fr); }
