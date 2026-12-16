@@ -1,5 +1,5 @@
 // 여행 보드와 카드·이미지 요청을 공통 API 처리에 연결합니다.
-import { postJson, request } from '../api'
+import { patch, postJson, request } from '../api'
 
 // 보드를 저장하고 생성된 보드의 식별자를 받습니다.
 export function createBoard(trip) {
@@ -19,6 +19,11 @@ export function requestBoard(boardId, signal) {
 // 보드에 카드를 저장하고 화면에 표시할 카드 정보를 받습니다.
 export function createBoardCard(boardId, card) {
   return postJson(`/boards/${encodeURIComponent(boardId)}/cards`, card)
+}
+
+// 현재 카드 버전과 수정한 필드로 정보나 좌표를 갱신합니다.
+export function updateBoardCard(cardId, changes) {
+  return patch(`/cards/${encodeURIComponent(cardId)}`, changes)
 }
 
 // 선택한 이미지 한 장을 보내 카드에 연결할 이미지 ID를 받습니다.

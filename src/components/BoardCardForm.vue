@@ -4,19 +4,22 @@ import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import CardPlacePicker from './CardPlacePicker.vue'
 
 const props = defineProps({
+  card: { type: Object, default: null },
   isSaving: { type: Boolean, default: false },
+  needsReload: { type: Boolean, default: false },
   imagePreview: { type: String, default: '' },
   imageError: { type: String, default: '' },
   fieldErrors: { type: Object, required: true },
   saveError: { type: String, default: '' },
 })
-const emit = defineEmits(['submit', 'cancel', 'clear-error', 'choose-image', 'remove-image'])
+const emit = defineEmits(['submit', 'cancel', 'clear-error', 'choose-image', 'remove-image', 'reload'])
 
 const CATEGORIES = ['관광지', '음식·카페', '체험', '쇼핑', '숙소', '기타']
 const MAX_MEMO_LENGTH = 500
-const category = ref('')
-const nameDesc = ref('')
-const place = ref(null)
+const category = ref(props.card?.category ?? '')
+const nameDesc = ref(props.card?.nameDesc ?? '')
+// 보드 상세 응답에는 장소 ID만 있어서 새 장소를 고르기 전까지 기존 선택을 ID로 유지합니다.
+const place = ref(props.card?.placeId ? { placeId: props.card.placeId, name: '저장된 장소' } : null)
 const hasSubmitted = ref(false)
 const categoryGroup = useTemplateRef('categoryGroup')
 const memoInput = useTemplateRef('memoInput')
@@ -35,9 +38,9 @@ function focusCategory() {
   radio?.focus()
 }
 
-// 필수값과 메모 길이를 확인하고 메모와 장소를 입력한 경우에만 요청에 넣습니다.
+// 수정할 때는 달라진 필드만 보내고, 지운 메모와 장소는 null을 보냅니다.
 function submit() {
-  if (props.isSaving) return
+  if (props.isSaving || props.needsReload) return
   hasSubmitted.value = true
   if (!category.value) {
     focusCategory()
@@ -47,9 +50,11 @@ function submit() {
     memoInput.value?.focus()
     return
   }
-  const draft = { category: category.value }
-  if (memo.value) draft.nameDesc = memo.value
-  if (place.value) draft.placeId = place.value.placeId
+  const draft = {}
+  const placeId = place.value?.placeId ?? null
+  if (category.value !== props.card?.category) draft.category = category.value
+  if (memo.value !== (props.card?.nameDesc ?? '').trim()) draft.nameDesc = memo.value || null
+  if (placeId !== (props.card?.placeId ?? null)) draft.placeId = placeId
   emit('submit', draft)
 }
 
@@ -75,7 +80,7 @@ onMounted(focusCategory)
   <aside id="board-card-entry" class="card-panel" aria-labelledby="card-panel-title">
     <form :aria-busy="isSaving" novalidate @submit.prevent="submit" @keydown.esc.stop="cancel">
       <header class="card-panel-header">
-        <h2 id="card-panel-title">카드 추가</h2>
+        <h2 id="card-panel-title">{{ card ? '카드 수정' : '카드 추가' }}</h2>
       </header>
       <div class="card-panel-body">
         <section class="card-image-field" aria-labelledby="card-image-label">
@@ -150,7 +155,10 @@ onMounted(focusCategory)
         <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
         <div class="card-panel-actions">
           <button type="button" class="button quiet" :disabled="isSaving" @click="cancel">취소</button>
-          <button type="submit" class="button primary" :disabled="isSaving">{{ isSaving ? '저장 중…' : '저장' }}</button>
+          <button v-if="needsReload" type="button" class="button primary" :disabled="isSaving" @click="emit('reload')">
+            최신 카드 불러오기
+          </button>
+          <button v-else type="submit" class="button primary" :disabled="isSaving">{{ isSaving ? '저장 중…' : '저장' }}</button>
         </div>
       </footer>
     </form>
