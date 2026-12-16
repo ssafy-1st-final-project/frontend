@@ -1,6 +1,7 @@
 <script setup>
-// 카드 이미지 미리보기와 카테고리·메모 입력을 표시합니다.
+// 카드 이미지 미리보기와 카테고리·메모·위치 입력을 표시합니다.
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import CardPlacePicker from './CardPlacePicker.vue'
 
 const props = defineProps({
   isSaving: { type: Boolean, default: false },
@@ -15,6 +16,7 @@ const CATEGORIES = ['관광지', '음식·카페', '체험', '쇼핑', '숙소',
 const MAX_MEMO_LENGTH = 500
 const category = ref('')
 const nameDesc = ref('')
+const place = ref(null)
 const hasSubmitted = ref(false)
 const categoryGroup = useTemplateRef('categoryGroup')
 const memoInput = useTemplateRef('memoInput')
@@ -33,7 +35,7 @@ function focusCategory() {
   radio?.focus()
 }
 
-// 필수값과 메모 길이를 확인한 다음, 비워 둔 메모는 요청에서 생략합니다.
+// 필수값과 메모 길이를 확인하고 메모와 장소를 입력한 경우에만 요청에 넣습니다.
 function submit() {
   if (props.isSaving) return
   hasSubmitted.value = true
@@ -47,6 +49,7 @@ function submit() {
   }
   const draft = { category: category.value }
   if (memo.value) draft.nameDesc = memo.value
+  if (place.value) draft.placeId = place.value.placeId
   emit('submit', draft)
 }
 
@@ -135,6 +138,13 @@ onMounted(focusCategory)
           <p v-if="memoError" id="card-memo-error" class="form-error" role="alert">{{ memoError }}</p>
           <p v-else id="card-memo-help" class="help">지역 이름을 적으면 AI가 권역을 정할 때 참고해요.</p>
         </div>
+
+        <CardPlacePicker
+          v-model="place"
+          :disabled="isSaving"
+          :selection-error="fieldErrors.placeId"
+          @update:model-value="emit('clear-error', 'placeId')"
+        />
       </div>
       <footer class="card-panel-footer">
         <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>
