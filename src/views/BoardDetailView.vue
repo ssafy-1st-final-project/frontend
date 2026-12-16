@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
         <button
           v-if="board.cards.length && !isCardFormOpen"
           ref="imageButton"
-          class="button"
+          class="button primary"
           type="button"
           :aria-describedby="imageError ? 'board-image-error' : undefined"
           @click="chooseCardImage"
@@ -274,13 +274,13 @@ onBeforeUnmount(() => {
         <button
           v-if="board.cards.length"
           ref="addCardButton"
-          class="button primary"
+          class="button quiet card-text-button"
           type="button"
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
           :disabled="isCardFormOpen"
           @click="openCardForm()"
-        >카드 추가</button>
+        >이미지 없이 추가</button>
       </div>
     </header>
 
@@ -328,11 +328,11 @@ onBeforeUnmount(() => {
             >이미지 파일 선택</button>
             <button
               ref="addCardButton"
-              class="button quiet"
+              class="button quiet card-text-button"
               type="button"
               aria-expanded="false"
               @click="openCardForm()"
-            >카드 추가</button>
+            >이미지 없이 추가</button>
           </div>
           <p v-if="imageError" id="board-image-error" class="form-error" role="alert">{{ imageError }}</p>
         </template>
@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
   padding: 12px;
 }
 .workspace-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.workspace-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .workspace-image-error { align-self: flex-end; margin-top: 8px; }
 .workspace-bar {
   display: flex;
@@ -427,7 +427,8 @@ onBeforeUnmount(() => {
 .workspace-empty h2 { font-size: 24px; }
 .workspace-empty .help { max-width: 420px; margin-bottom: 6px; }
 .workspace-empty kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font: inherit; }
-.empty-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.empty-actions { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.card-text-button { text-decoration: underline; text-underline-offset: 3px; }
 .empty-card {
   display: grid;
   flex: none;
