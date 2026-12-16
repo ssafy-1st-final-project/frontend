@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
         <button
           v-if="board.cards.length && !isCardFormOpen"
           ref="imageButton"
-          class="button primary"
+          class="button workspace-bar"
           type="button"
           :aria-describedby="imageError ? 'board-image-error' : undefined"
           @click="chooseCardImage"
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
         <button
           v-if="board.cards.length"
           ref="addCardButton"
-          class="button quiet card-text-button"
+          class="button workspace-bar"
           type="button"
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
             >이미지 파일 선택</button>
             <button
               ref="addCardButton"
-              class="button quiet card-text-button"
+              class="button quiet empty-text-button"
               type="button"
               aria-expanded="false"
               @click="openCardForm()"
@@ -387,6 +387,8 @@ onBeforeUnmount(() => {
   background: var(--paper);
   box-shadow: var(--shadow);
 }
+.workspace-actions > .workspace-bar { min-height: 39px; }
+.workspace-bar.button { justify-content: center; border: 0; }
 .workspace-back { color: inherit; text-decoration: none; }
 .workspace-back:hover { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-title { min-width: 0; padding-left: 12px; border-left: 1px solid var(--line); }
@@ -428,7 +430,7 @@ onBeforeUnmount(() => {
 .workspace-empty .help { max-width: 420px; margin-bottom: 6px; }
 .workspace-empty kbd { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); font: inherit; }
 .empty-actions { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.card-text-button { text-decoration: underline; text-underline-offset: 3px; }
+.empty-text-button { text-decoration: underline; text-underline-offset: 3px; }
 .empty-card {
   display: grid;
   flex: none;
