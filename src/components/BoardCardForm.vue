@@ -18,8 +18,12 @@ const CATEGORIES = ['관광지', '음식·카페', '체험', '쇼핑', '숙소',
 const MAX_MEMO_LENGTH = 500
 const category = ref(props.card?.category ?? '')
 const nameDesc = ref(props.card?.nameDesc ?? '')
-// 보드 상세 응답에는 장소 ID만 있어서 새 장소를 고르기 전까지 기존 선택을 ID로 유지합니다.
-const place = ref(props.card?.placeId ? { placeId: props.card.placeId, name: '저장된 장소' } : null)
+// 저장된 장소를 검색 결과와 같은 형태로 복원합니다.
+const place = ref(props.card?.placeId == null ? null : {
+  placeId: props.card.placeId,
+  name: props.card.placeName ?? '저장된 장소',
+  address: props.card.placeAddress,
+})
 const hasSubmitted = ref(false)
 const categoryGroup = useTemplateRef('categoryGroup')
 const memoInput = useTemplateRef('memoInput')
