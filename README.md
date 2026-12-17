@@ -45,11 +45,12 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 
 | 경로 | 동작 |
 | --- | --- |
-| `/login` | 일반 계정과 카카오 계정으로 로그인합니다. 온보딩을 완료한 세션은 내 보드로 이동합니다. |
+| `/login` | 일반 계정과 카카오 계정으로 로그인합니다. 인증을 마치면 같은 탭의 초대 화면 또는 내 보드로 이동합니다. |
 | `/onboarding` | 처음 카카오로 로그인한 사용자가 보드에 표시할 닉네임을 확인합니다. |
 | `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
 | `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
-| `/boards/new` | 새 여행 보드의 입력을 검증하고 서버에 저장한 뒤 상세 화면을 엽니다. 장소 목록에서 숙소를 선택하거나 비워 둘 수 있습니다. |
+| `/boards/new` | 새 여행 보드를 저장한 뒤 상세 화면을 엽니다. 보드 멤버는 상세 화면의 `초대`에서 링크를 복사할 수 있습니다. |
+| `/invites/:inviteToken` | 보드 이름·여행 기간·만든 사람을 확인하고 보드에 입장합니다. 같은 탭에서 일반 가입·로그인이나 카카오 첫 닉네임 확인을 마치면 초대로 돌아옵니다. |
 | `/boards/:boardId` | 보드 멤버가 카드에 이미지와 정보를 추가하고, 카드 본문을 더블클릭하거나 `수정`을 눌러 편집합니다. 캔버스에서 카드를 끌어다 놓으면 위치를 저장합니다. |
 | `/profile` | 로그인 방식과 가입일, 일반 계정의 아이디를 표시합니다. 닉네임을 저장하거나 확인 후 탈퇴할 수 있습니다. |
 
@@ -66,10 +67,13 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `GET /api/v1/places?keyword=&contentTypeId=32` | 이름이나 주소로 등록된 숙소를 검색합니다. 응답의 `placeId`를 선택값으로 사용합니다. |
 | `POST /api/v1/boards` | 선택한 숙소 ID를 `lodgingPlaceId`로 보내고 응답의 `boardId`로 상세 화면을 엽니다. |
 | `GET /api/v1/boards/{boardId}` | 보드 정보와 멤버, 활성 카드를 조회합니다. 비멤버는 내 보드로 돌아갑니다. |
+| `GET /api/v1/boards/{boardId}/invite` | 초대를 열 때 보드 멤버가 공유할 수 있는 초대 토큰을 조회합니다. |
+| `GET /api/v1/invites/{inviteToken}` | 공개 초대 정보를 조회합니다. 이미 참여한 계정은 보드를 바로 엽니다. |
+| `POST /api/v1/invites/{inviteToken}/members` | 현재 계정으로 보드에 입장합니다. |
 | `POST /api/v1/boards/{boardId}/images` | 카드 저장 시 PNG·JPEG·WebP 이미지 한 장을 최대 5MB까지 `file` 필드로 보내고 `imageId`를 받습니다. |
 | `POST /api/v1/boards/{boardId}/cards` | `category`와 빈 자리에 놓을 좌표를 보냅니다. 메모·이미지·장소는 입력한 경우 함께 보냅니다. |
 | `PATCH /api/v1/cards/{cardId}` | 현재 `version`과 수정한 필드를 보냅니다. 카드 이동 시에는 최종 좌표만 보냅니다. `409 ERR_CARD_VERSION`이면 최신 카드 정보를 확인한 뒤 다시 수정하거나 이동합니다. |
-| `/ws` · `/topic/boards/{boardId}` | 로그인 세션의 CSRF 값으로 STOMP에 연결하고 열린 보드의 카드 이벤트를 구독합니다. 재연결 후 보드 상세를 다시 조회합니다. |
+| `/ws` · `/topic/boards/{boardId}` | 로그인 세션의 CSRF 값으로 STOMP에 연결하고 열린 보드의 카드와 새 멤버 입장 이벤트를 구독합니다. 재연결 후 보드 상세를 다시 조회합니다. |
 | `POST /api/v1/logout` | 세션을 종료하고 로그인 화면으로 이동합니다. |
 
 카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
@@ -85,4 +89,4 @@ npm run preview
 
 배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다.
 `/ws`는 브라우저가 보낸 `Host`와 `Origin`을 유지한 채 WebSocket 업그레이드를 전달합니다.
-카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/profile`에는 앱의 `index.html`을 제공합니다.
+카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/invites/:inviteToken`, `/profile`에는 앱의 `index.html`을 제공합니다.

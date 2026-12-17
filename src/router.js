@@ -1,12 +1,14 @@
 // 주소에 맞는 화면과 로그인 상태에 따른 이동 규칙을 정의합니다.
 import { createRouter, createWebHistory } from 'vue-router'
 import { useSession } from './stores/session'
+import { afterLoginRoute, clearPendingInvite } from './utils/inviteNavigation'
 import LoginView from './views/LoginView.vue'
 import OnboardingView from './views/OnboardingView.vue'
 import SignupView from './views/SignupView.vue'
 import BoardsView from './views/BoardsView.vue'
 import BoardCreateView from './views/BoardCreateView.vue'
 import BoardDetailView from './views/BoardDetailView.vue'
+import BoardInviteView from './views/BoardInviteView.vue'
 import ProfileView from './views/ProfileView.vue'
 
 const router = createRouter({
@@ -16,6 +18,10 @@ const router = createRouter({
     { path: '/login', name: 'login', component: LoginView, meta: { title: '로그인' } },
     { path: '/onboarding', name: 'onboarding', component: OnboardingView, meta: { title: '닉네임 확인' } },
     { path: '/signup', name: 'signup', component: SignupView, meta: { title: '회원가입' } },
+    {
+      path: '/invites/:inviteToken', name: 'board-invite', component: BoardInviteView, props: true,
+      meta: { title: '보드 초대' },
+    },
     { path: '/boards', name: 'boards', component: BoardsView, meta: { title: '내 보드', requiresAccount: true } },
     { path: '/boards/new', name: 'board-create', component: BoardCreateView, meta: { title: '새 여행 보드', requiresAccount: true } },
     {
@@ -32,7 +38,8 @@ router.beforeEach(async (to, from) => {
   const session = useSession()
   const { requiresAccount } = to.meta
   const isOnboarding = to.name === 'onboarding'
-  if (!requiresAccount && !isOnboarding && from.name) return
+  const isInvitation = to.name === 'board-invite'
+  if (!requiresAccount && !isOnboarding && !isInvitation && from.name) return
 
   try {
     await session.refreshAccount()
@@ -41,6 +48,8 @@ router.beforeEach(async (to, from) => {
     return
   }
 
+  // 공개 초대는 로그인 전에 유효성을 조회하고 필요한 인증 화면으로 이어집니다.
+  if (isInvitation) return
   const account = session.account
   if (!account) {
     if (requiresAccount || isOnboarding) return { name: 'login' }
@@ -51,12 +60,14 @@ router.beforeEach(async (to, from) => {
     if (!isOnboarding) return { name: 'onboarding' }
     return
   }
-  if (account.onboarded && !requiresAccount) return { name: 'boards' }
+  if (account.onboarded && !requiresAccount) return afterLoginRoute()
   if (!account.onboarded) return { name: 'login' }
 })
 
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  if (failure) return
   document.title = `${to.meta.title} | AI 여행 캔버스`
+  if (!['board-invite', 'login', 'signup', 'onboarding'].includes(to.name)) clearPendingInvite()
 })
 
 export default router
