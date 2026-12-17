@@ -1,10 +1,12 @@
 <script setup>
 // 일반 계정 로그인 폼과 카카오 인증 진입점을 표시합니다.
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
+import { requestBoardInvite } from '../api/invites'
 import AuthLayout from '../components/AuthLayout.vue'
 import { useSession } from '../stores/session'
+import { afterLoginRoute, pendingInviteToken } from '../utils/inviteNavigation'
 
 const route = useRoute()
 const router = useRouter()
@@ -14,8 +16,21 @@ const password = ref('')
 // 요청 중 중복 제출을 막는 상태입니다.
 const busy = ref(false)
 const error = ref('')
+const invite = ref(null)
+const inviteToken = pendingInviteToken()
+const invitationRequest = new AbortController()
 
-// 일반 로그인 성공 시 내 보드로 이동하고 실패 사유를 폼에 표시합니다.
+onMounted(async () => {
+  if (!inviteToken) return
+  try {
+    invite.value = await requestBoardInvite(inviteToken, invitationRequest.signal)
+  } catch {
+    // 초대 상태는 복귀 화면에서 다시 검사하고 로그인은 계속 진행합니다.
+  }
+})
+onUnmounted(() => invitationRequest.abort())
+
+// 일반 로그인 성공 뒤 초대 화면 또는 내 보드로 이동합니다.
 async function submit() {
   if (busy.value) return
   busy.value = true
@@ -23,7 +38,7 @@ async function submit() {
   session.registrationComplete = false
   try {
     await session.login(loginId.value, password.value)
-    await router.replace({ name: 'boards' })
+    await router.replace(afterLoginRoute())
   } catch (failure) {
     error.value = failure instanceof ApiError && failure.status === 401
       ? '아이디 또는 비밀번호를 확인하세요.'
@@ -37,6 +52,10 @@ async function submit() {
 <template>
   <AuthLayout>
     <h1>로그인</h1>
+    <p v-if="invite" class="account-note">
+      <strong>{{ invite.title }}</strong><br>
+      {{ invite.startDate }} ~ {{ invite.endDate }} 보드에 초대받았어요.
+    </p>
     <p v-if="session.registrationComplete" class="account-note" role="status">
       가입이 완료됐어요. 가입한 아이디로 로그인해 주세요.
     </p>

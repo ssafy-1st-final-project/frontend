@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
 import AuthLayout from '../components/AuthLayout.vue'
 import { useSession } from '../stores/session'
+import { afterLoginRoute } from '../utils/inviteNavigation'
 
 const MAX_NICKNAME_LENGTH = 20
 const router = useRouter()
@@ -31,7 +32,7 @@ async function showNicknameError(message) {
   nicknameInput.value?.focus()
 }
 
-// 닉네임을 검증·저장한 뒤 내 보드로 이동합니다.
+// 닉네임을 저장한 뒤 초대 화면 또는 내 보드로 이동합니다.
 async function submit() {
   if (isSubmitting.value) return
   clearErrors()
@@ -43,7 +44,7 @@ async function submit() {
   isSubmitting.value = true
   try {
     await session.completeOnboarding(displayName.value)
-    await router.replace({ name: 'boards' })
+    await router.replace(afterLoginRoute())
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       session.account = null

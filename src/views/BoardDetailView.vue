@@ -1,11 +1,12 @@
 <script setup>
-// 보드 상세를 열고 HTTP 저장과 WebSocket 수신을 같은 카드 목록에 반영합니다.
+// 보드 상세를 열고 HTTP 저장과 WebSocket 이벤트로 카드·멤버를 갱신합니다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
 import { createBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
+import BoardInviteShare from '../components/BoardInviteShare.vue'
 import BrandMark from '../components/BrandMark.vue'
 import { useBoardSubscription } from '../composables/useBoardSubscription'
 import { useSession } from '../stores/session'
@@ -18,6 +19,9 @@ const props = defineProps({
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const IMAGE_EXTENSION = /\.(png|jpe?g|webp)$/i
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+// 와이어프레임의 아바타 색을 멤버 순서대로 사용합니다.
+const MEMBER_COLORS = ['#c72e63', '#6b48e5', '#087a89']
+const CONNECTION_LABELS = { connecting: '연결 중', connected: '실시간', reconnecting: '재연결 중' }
 const router = useRouter()
 const session = useSession()
 const board = ref(null)
@@ -51,8 +55,9 @@ const memberNames = computed(() => new Map(board.value?.members.map(member => [m
 const formImagePreview = computed(() => cardImage.value?.preview
   ?? (isImageRemoved.value ? '' : editingCard.value?.imageUrl ?? ''))
 const subscribedBoardId = computed(() => session.account && status.value === 'ready' ? board.value?.boardId : null)
-const isReconnecting = useBoardSubscription(subscribedBoardId, {
+const connectionStatus = useBoardSubscription(subscribedBoardId, {
   onCard: card => applySavedCard(board.value, card),
+  onMember: addJoinedMember,
   syncBoard: synchronizeBoard,
 })
 
@@ -205,10 +210,19 @@ function applySavedCard(currentBoard, card) {
   return card
 }
 
-// 조회와 이벤트 수신이 겹치면 조회를 시작한 뒤 들어온 카드와 최신 버전을 보존합니다.
+// 같은 멤버가 보드 조회와 입장 이벤트로 도착해도 아바타는 한 번만 표시합니다.
+function addJoinedMember(member) {
+  const members = board.value.members
+  if (members.some(item => item.memberId === member.memberId)) return
+  members.push(member)
+  members.sort((first, second) => first.memberId - second.memberId)
+}
+
+// 조회와 이벤트 수신이 겹치면 조회를 시작한 뒤 들어온 카드와 멤버를 보존합니다.
 async function synchronizeBoard(signal) {
   const currentBoard = board.value
   const startingCards = new Map(currentBoard.cards.map(card => [card.cardId, card]))
+  const startingMemberIds = new Set(currentBoard.members.map(member => member.memberId))
   try {
     const detail = await requestBoard(currentBoard.boardId, signal)
     if (signal.aborted || board.value !== currentBoard) return
@@ -220,8 +234,15 @@ async function synchronizeBoard(signal) {
         cards.set(card.cardId, card)
       }
     }
+    const members = new Map(detail.members.map(member => [member.memberId, member]))
+    for (const member of currentBoard.members) {
+      if (!startingMemberIds.has(member.memberId) && !members.has(member.memberId)) {
+        members.set(member.memberId, member)
+      }
+    }
     Object.assign(currentBoard, detail, {
       cards: [...cards.values()].sort((first, second) => first.cardId - second.cardId),
+      members: [...members.values()].sort((first, second) => first.memberId - second.memberId),
     })
   } catch (error) {
     if (signal.aborted || board.value !== currentBoard || await redirectForBoardAccess(error)) return
@@ -441,15 +462,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="board" class="workspace-actions">
-        <div v-if="board.members.length" class="workspace-bar workspace-members">
-          <p class="help">멤버</p>
-          <ul aria-label="보드 멤버">
-            <li v-for="member in board.members" :key="member.memberId">
-              <span class="member-initial" aria-hidden="true">{{ [...member.nickname][0] }}</span>
-              <span>{{ member.nickname }}</span>
-            </li>
-          </ul>
-        </div>
         <button
           v-if="board.cards.length && !isCardFormOpen"
           ref="imageButton"
@@ -469,12 +481,30 @@ onBeforeUnmount(() => {
           :disabled="isCardFormOpen || isSavingCard"
           @click="openCardForm()"
         >이미지 없이 추가</button>
+        <div class="workspace-bar workspace-collaboration">
+          <span
+            class="workspace-live"
+            :class="{ connected: connectionStatus === 'connected' }"
+            role="status"
+          >{{ CONNECTION_LABELS[connectionStatus] }}</span>
+          <ul class="workspace-members" aria-label="보드 멤버" aria-live="polite">
+            <li
+              v-for="(member, index) in board.members"
+              :key="member.memberId"
+              class="member-avatar"
+              :class="{ 'current-member': member.memberId === board.myMemberId }"
+              :style="{ '--avatar-color': MEMBER_COLORS[index % MEMBER_COLORS.length] }"
+              :title="member.nickname"
+            >
+              <span aria-hidden="true">{{ [...member.nickname][0] }}</span>
+              <span class="visually-hidden">{{ member.nickname }}{{ member.memberId === board.myMemberId ? ' (나)' : '' }}</span>
+            </li>
+          </ul>
+          <BoardInviteShare :key="board.boardId" :board-id="board.boardId" />
+        </div>
       </div>
     </header>
 
-    <div role="status">
-      <p v-if="isReconnecting" class="workspace-connection">실시간 연결이 끊겼어요. 다시 연결하는 중이에요.</p>
-    </div>
     <p class="visually-hidden" role="status">{{ cardNotice }}</p>
     <p
       v-if="imageError && !isCardFormOpen && board?.cards.length"
@@ -570,15 +600,13 @@ onBeforeUnmount(() => {
   padding: 12px;
 }
 .workspace-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.workspace-connection {
-  width: fit-content;
-  margin-top: 8px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--paper);
-  font-size: 14px;
+.workspace-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
 }
 .workspace-image-error { align-self: flex-end; margin-top: 8px; }
 .workspace-bar {
@@ -592,23 +620,59 @@ onBeforeUnmount(() => {
   background: var(--paper);
   box-shadow: var(--shadow);
 }
-.workspace-actions > .workspace-bar { min-height: 39px; }
+.workspace-actions > .workspace-bar { min-height: 48px; }
 .workspace-bar.button { justify-content: center; border: 0; }
 .workspace-back { color: inherit; text-decoration: none; }
 .workspace-back:hover { text-decoration: underline; text-underline-offset: 3px; }
 .workspace-title { min-width: 0; padding-left: 12px; border-left: 1px solid var(--line); }
 .workspace-title h1 { overflow-wrap: anywhere; font-size: 16px; font-weight: 800; }
 .workspace-lodging { overflow-wrap: anywhere; }
-.workspace-members ul { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 0; padding: 0; list-style: none; }
-.workspace-members li { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; }
-.member-initial {
+.workspace-bar.workspace-collaboration { flex-wrap: nowrap; gap: 10px; padding: 6px 6px 6px 12px; }
+.workspace-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.workspace-live.connected { color: #2f7a4a; }
+.workspace-live::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+.workspace-live.connected::before { box-shadow: 0 0 0 3px rgb(47 122 74 / 18%); }
+.workspace-members {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 4px;
+  max-width: min(40vw, 260px);
+  margin: 0;
+  padding: 0 0 0 7px;
+  list-style: none;
+}
+.workspace-members .member-avatar {
   display: grid;
   flex: none;
-  width: 23px;
-  height: 23px;
+  width: 30px;
+  height: 30px;
+  margin-inline-start: -7px;
   place-items: center;
+  border: 2px solid var(--paper);
   border-radius: 50%;
-  background: var(--sky);
+  background: var(--avatar-color);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 800;
+}
+.workspace-members .current-member {
+  position: relative;
+  box-shadow: 0 0 0 2px var(--avatar-color);
 }
 .workspace-content {
   display: grid;
