@@ -1,5 +1,5 @@
 <script setup>
-// 보드 상세를 불러오고 카드 추가·수정·이동을 서버에 저장합니다.
+// 보드 상세를 열고 HTTP 저장과 WebSocket 수신을 같은 카드 목록에 반영합니다.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
@@ -7,6 +7,7 @@ import { createBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BrandMark from '../components/BrandMark.vue'
+import { useBoardSubscription } from '../composables/useBoardSubscription'
 import { useSession } from '../stores/session'
 import { cardPosition, nextCardPosition } from '../utils/cardPositions'
 
@@ -49,6 +50,11 @@ const travelPeriod = computed(() => {
 const memberNames = computed(() => new Map(board.value?.members.map(member => [member.memberId, member.nickname])))
 const formImagePreview = computed(() => cardImage.value?.preview
   ?? (isImageRemoved.value ? '' : editingCard.value?.imageUrl ?? ''))
+const subscribedBoardId = computed(() => session.account && status.value === 'ready' ? board.value?.boardId : null)
+const isReconnecting = useBoardSubscription(subscribedBoardId, {
+  onCard: card => applySavedCard(board.value, card),
+  syncBoard: synchronizeBoard,
+})
 
 // 카드 입력을 열고 이전 입력에서 표시한 안내를 비웁니다.
 function openCardForm(origin = 'card') {
@@ -185,19 +191,61 @@ async function redirectForBoardAccess(error) {
   return true
 }
 
-function replaceCard(currentBoard, card) {
+// 같은 저장의 HTTP 응답과 WebSocket 이벤트는 카드 ID와 버전으로 한 번만 반영합니다.
+function applySavedCard(currentBoard, card) {
   const index = currentBoard.cards.findIndex(item => item.cardId === card.cardId)
-  if (index !== -1) currentBoard.cards.splice(index, 1, card)
+  if (index === -1) {
+    currentBoard.cards.push(card)
+    currentBoard.cards.sort((first, second) => first.cardId - second.cardId)
+  } else if (currentBoard.cards[index].version < card.version) {
+    currentBoard.cards.splice(index, 1, card)
+  } else {
+    return currentBoard.cards[index]
+  }
+  return card
+}
+
+// 조회와 이벤트 수신이 겹치면 조회를 시작한 뒤 들어온 카드와 최신 버전을 보존합니다.
+async function synchronizeBoard(signal) {
+  const currentBoard = board.value
+  const startingCards = new Map(currentBoard.cards.map(card => [card.cardId, card]))
+  try {
+    const detail = await requestBoard(currentBoard.boardId, signal)
+    if (signal.aborted || board.value !== currentBoard) return
+
+    const cards = new Map(detail.cards.map(card => [card.cardId, card]))
+    for (const card of currentBoard.cards) {
+      const snapshot = cards.get(card.cardId)
+      if (snapshot ? snapshot.version < card.version : startingCards.get(card.cardId) !== card) {
+        cards.set(card.cardId, card)
+      }
+    }
+    Object.assign(currentBoard, detail, {
+      cards: [...cards.values()].sort((first, second) => first.cardId - second.cardId),
+    })
+  } catch (error) {
+    if (signal.aborted || board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    if (error instanceof ApiError && error.status === 404) {
+      board.value = null
+      status.value = 'missing'
+      return
+    }
+    throw error
+  }
 }
 
 // 충돌하거나 카드가 사라졌을 때 해당 카드만 최신 보드 상세 응답으로 맞춥니다.
 async function refreshCard(currentBoard, cardId) {
+  const previous = currentBoard.cards.find(item => item.cardId === cardId)
   const detail = await requestBoard(currentBoard.boardId)
   if (board.value !== currentBoard) return null
   const card = detail.cards.find(item => item.cardId === cardId)
-  if (card) replaceCard(currentBoard, card)
-  else currentBoard.cards = currentBoard.cards.filter(item => item.cardId !== cardId)
-  return card ?? null
+  if (card) return applySavedCard(currentBoard, card)
+
+  const current = currentBoard.cards.find(item => item.cardId === cardId)
+  if (current !== previous) return current ?? null
+  currentBoard.cards = currentBoard.cards.filter(item => item.cardId !== cardId)
+  return null
 }
 
 async function reloadEditingCard() {
@@ -262,8 +310,7 @@ async function saveCard(draft) {
       ? await updateBoardCard(editing.cardId, { version: editing.version, ...payload })
       : await createBoardCard(currentBoard.boardId, { ...payload, ...nextCardPosition(currentBoard.cards) })
     if (board.value !== currentBoard) return
-    if (editing) replaceCard(currentBoard, card)
-    else currentBoard.cards.push(card)
+    applySavedCard(currentBoard, card)
     cardNotice.value = editing ? '카드 수정을 저장했어요.' : '카드를 저장했어요.'
     isSavingCard.value = false
     await closeCardForm()
@@ -311,7 +358,7 @@ async function moveCard(card, position) {
   try {
     const saved = await updateBoardCard(card.cardId, { version: card.version, ...position })
     if (board.value !== currentBoard) return
-    replaceCard(currentBoard, saved)
+    applySavedCard(currentBoard, saved)
     cardNotice.value = '카드 위치를 저장했어요.'
   } catch (error) {
     if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
@@ -425,6 +472,9 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <div role="status">
+      <p v-if="isReconnecting" class="workspace-connection">실시간 연결이 끊겼어요. 다시 연결하는 중이에요.</p>
+    </div>
     <p class="visually-hidden" role="status">{{ cardNotice }}</p>
     <p
       v-if="imageError && !isCardFormOpen && board?.cards.length"
@@ -521,6 +571,15 @@ onBeforeUnmount(() => {
 }
 .workspace-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .workspace-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workspace-connection {
+  width: fit-content;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  font-size: 14px;
+}
 .workspace-image-error { align-self: flex-end; margin-top: 8px; }
 .workspace-bar {
   display: flex;

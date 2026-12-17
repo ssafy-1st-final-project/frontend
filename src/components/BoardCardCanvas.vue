@@ -22,26 +22,37 @@ const initialViewport = { x: 16, y: 16, zoom: 1 }
 let dragStart = null
 
 // 서버 카드가 바뀌거나 이동 요청이 끝나면 확정된 위치를 캔버스에 반영합니다.
-watch(() => [props.cards.slice(), props.memberNames, props.pendingMove, props.editingId], () => {
-  nodes.value = props.cards.map((card, index) => ({
-    id: String(card.cardId),
-    type: 'travel',
-    position: props.pendingMove?.cardId === card.cardId ? props.pendingMove.position : cardPosition(card, index),
-    data: { card, author: props.memberNames.get(card.authorMemberId) ?? '알 수 없는 작성자' },
-    zIndex: card.cardId === props.editingId ? 1 : 0,
-  }))
-}, { immediate: true })
+function syncNodes() {
+  const dragging = dragStart && nodes.value.find(node => node.id === String(dragStart.card.cardId))
+  nodes.value = props.cards.map((card, index) => {
+    if (dragging?.id === String(card.cardId)) return dragging
+    return {
+      id: String(card.cardId),
+      type: 'travel',
+      position: props.pendingMove?.cardId === card.cardId ? props.pendingMove.position : cardPosition(card, index),
+      data: { card, author: props.memberNames.get(card.authorMemberId) ?? '알 수 없는 작성자' },
+      zIndex: card.cardId === props.editingId ? 1 : 0,
+    }
+  })
+}
+
+watch(() => [props.cards.slice(), props.memberNames, props.pendingMove, props.editingId], syncNodes, { immediate: true })
 
 function startMove({ node }) {
-  dragStart = { ...node.position }
+  dragStart = { card: node.data.card, position: { ...node.position } }
 }
 
 function finishMove({ node }) {
+  const start = dragStart
+  dragStart = null
   const posX = Math.round(node.position.x)
   const posY = Math.round(node.position.y)
-  const moved = dragStart && (posX !== dragStart.x || posY !== dragStart.y)
-  dragStart = null
-  if (moved) emit('move-card', node.data.card, { posX, posY })
+  // 드래그 도중 받은 변경으로 저장 버전을 바꾸면 다른 사람의 위치를 덮어쓸 수 있습니다.
+  if (start && (posX !== start.position.x || posY !== start.position.y)) {
+    emit('move-card', start.card, { posX, posY })
+  } else {
+    syncNodes()
+  }
 }
 </script>
 

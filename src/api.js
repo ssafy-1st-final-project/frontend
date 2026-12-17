@@ -23,9 +23,14 @@ export async function request(path, options) {
   return response.json()
 }
 
+// HTTP 변경 요청과 STOMP 연결에서 현재 세션의 CSRF 값을 사용합니다.
+export function requestCsrf(signal) {
+  return request('/auth/csrf', { cache: 'no-store', signal })
+}
+
 // 변경 요청마다 CSRF 토큰을 받아 헤더에 붙입니다.
 async function change(method, path, body) {
-  const { headerName, token } = await request('/auth/csrf')
+  const { headerName, token } = await requestCsrf()
   const headers = new Headers({ [headerName]: token })
   // 폼 데이터의 Content-Type과 multipart 경계는 브라우저가 지정합니다.
   if (body instanceof URLSearchParams || body instanceof FormData) {
