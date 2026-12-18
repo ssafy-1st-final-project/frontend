@@ -121,13 +121,9 @@ async function submitCardDeletion() {
     if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
     alreadyDeleted = error instanceof ApiError && error.status === 404 && error.body.code === 'ERR_NOT_FOUND'
     if (!alreadyDeleted) {
-      if (error instanceof ApiError && (error.status === 405 || error.status === 404)) {
-        cardDeleteError.value = '삭제 API를 찾을 수 없어요. 백엔드를 최신 버전으로 실행한 뒤 다시 시도해 주세요.'
-      } else {
-        cardDeleteError.value = error instanceof ApiError && error.status < 500
-          ? requestMessage(error)
-          : '카드를 삭제하지 못했어요. 다시 시도해 주세요.'
-      }
+      cardDeleteError.value = error instanceof ApiError && error.status < 500
+        ? requestMessage(error)
+        : '카드를 삭제하지 못했어요. 다시 시도해 주세요.'
       return
     }
   } finally {
