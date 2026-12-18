@@ -3,7 +3,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
-import { createBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
+import { createBoardCard, deleteBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BoardInviteShare from '../components/BoardInviteShare.vue'
@@ -36,6 +36,13 @@ const moveError = ref('')
 const cardFieldErrors = ref({})
 const cardSaveError = ref('')
 const cardNotice = ref('')
+const deleteDialog = useTemplateRef('deleteDialog')
+const cardToDelete = shallowRef(null)
+const isDeletingCard = ref(false)
+const cardDeleteError = ref('')
+// 현재 보드에서 삭제를 확인한 카드는 먼저 시작된 조회나 지연된 카드 응답에서도 제외합니다.
+const deletedCardIds = new Set()
+let deleteTrigger = null
 // 편집 중에만 미리보기를 유지하고, 업로드 성공 뒤에는 재시도에 쓸 이미지 ID를 보관합니다.
 const cardImage = shallowRef(null)
 const isImageRemoved = ref(false)
@@ -80,6 +87,64 @@ function editCard(card, trigger) {
   openCardForm('edit')
 }
 
+// 삭제할 카드를 확인창에 표시하고 취소 버튼에 먼저 포커스를 둡니다.
+async function confirmCardDeletion(card, trigger) {
+  if (cardToDelete.value || isCardFormOpen.value || isSavingCard.value) return
+  cardToDelete.value = card
+  deleteTrigger = trigger
+  cardDeleteError.value = ''
+  await nextTick()
+  if (cardToDelete.value === card) deleteDialog.value?.showModal()
+}
+
+function cancelCardDeletion() {
+  if (isDeletingCard.value) return
+  deleteDialog.value?.close()
+  cardToDelete.value = null
+  deleteTrigger?.focus()
+  deleteTrigger = null
+}
+
+// 서버가 삭제를 확인한 뒤 캔버스에서 해당 카드만 제거합니다.
+async function submitCardDeletion() {
+  const currentBoard = board.value
+  const cardId = cardToDelete.value?.cardId
+  if (!currentBoard || cardId == null || isDeletingCard.value) return
+
+  isDeletingCard.value = true
+  cardDeleteError.value = ''
+  cardNotice.value = ''
+  let alreadyDeleted = false
+  try {
+    await deleteBoardCard(cardId)
+  } catch (error) {
+    if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    alreadyDeleted = error instanceof ApiError && error.status === 404 && error.body.code === 'ERR_NOT_FOUND'
+    if (!alreadyDeleted) {
+      if (error instanceof ApiError && (error.status === 405 || error.status === 404)) {
+        cardDeleteError.value = '삭제 API를 찾을 수 없어요. 백엔드를 최신 버전으로 실행한 뒤 다시 시도해 주세요.'
+      } else {
+        cardDeleteError.value = error instanceof ApiError && error.status < 500
+          ? requestMessage(error)
+          : '카드를 삭제하지 못했어요. 다시 시도해 주세요.'
+      }
+      return
+    }
+  } finally {
+    if (board.value === currentBoard) isDeletingCard.value = false
+  }
+
+  if (board.value !== currentBoard) return
+  deletedCardIds.add(cardId)
+  currentBoard.cards = currentBoard.cards.filter(card => card.cardId !== cardId)
+  cardNotice.value = alreadyDeleted ? '이미 삭제된 카드예요.' : '카드를 삭제했어요.'
+  deleteDialog.value?.close()
+  cardToDelete.value = null
+  deleteTrigger = null
+  await nextTick()
+  if (board.value === currentBoard) addCardButton.value?.focus()
+}
+
 async function closeCardForm() {
   const focusButton = cardFormOrigin === 'image' ? imageButton : addCardButton
   const previousTrigger = editTrigger
@@ -100,7 +165,7 @@ function clearCardError(field) {
 
 // 파일이나 클립보드 이미지 한 장을 확인한 뒤 카드 입력에 미리보기를 띄웁니다.
 function previewCardImage(file) {
-  if (!board.value || isSavingCard.value) return
+  if (!board.value || isSavingCard.value || cardToDelete.value) return
   if (file.size === 0) {
     imageError.value = '빈 파일은 올릴 수 없어요. 다른 이미지를 선택해 주세요.'
     return
@@ -198,6 +263,7 @@ async function redirectForBoardAccess(error) {
 
 // 같은 저장의 HTTP 응답과 WebSocket 이벤트는 카드 ID와 버전으로 한 번만 반영합니다.
 function applySavedCard(currentBoard, card) {
+  if (deletedCardIds.has(card.cardId)) return null
   const index = currentBoard.cards.findIndex(item => item.cardId === card.cardId)
   if (index === -1) {
     currentBoard.cards.push(card)
@@ -227,7 +293,8 @@ async function synchronizeBoard(signal) {
     const detail = await requestBoard(currentBoard.boardId, signal)
     if (signal.aborted || board.value !== currentBoard) return
 
-    const cards = new Map(detail.cards.map(card => [card.cardId, card]))
+    const cards = new Map(detail.cards.filter(card => !deletedCardIds.has(card.cardId))
+      .map(card => [card.cardId, card]))
     for (const card of currentBoard.cards) {
       const snapshot = cards.get(card.cardId)
       if (snapshot ? snapshot.version < card.version : startingCards.get(card.cardId) !== card) {
@@ -409,6 +476,11 @@ async function moveCard(card, position) {
 watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
+  deleteDialog.value?.close()
+  cardToDelete.value = null
+  isDeletingCard.value = false
+  deleteTrigger = null
+  deletedCardIds.clear()
   isCardFormOpen.value = false
   isSavingCard.value = false
   editingCard.value = null
@@ -524,6 +596,7 @@ onBeforeUnmount(() => {
         :move-error="moveError"
         @edit-card="editCard"
         @move-card="moveCard"
+        @delete-card="confirmCardDeletion"
       />
       <section v-else class="workspace-state" :class="{ 'workspace-empty': !isCardFormOpen }">
         <div v-if="!isCardFormOpen" class="empty-card" aria-hidden="true">
@@ -589,10 +662,50 @@ onBeforeUnmount(() => {
         <button class="button" type="button" @click="retries += 1">다시 시도</button>
       </template>
     </section>
+    <dialog
+      ref="deleteDialog"
+      class="delete-dialog"
+      role="alertdialog"
+      aria-labelledby="delete-card-title"
+      aria-describedby="delete-card-description"
+      @cancel.prevent="cancelCardDeletion"
+    >
+      <form :aria-busy="isDeletingCard" @submit.prevent="submitCardDeletion">
+        <h2 id="delete-card-title">카드를 삭제할까요?</h2>
+        <p v-if="cardToDelete" id="delete-card-description">
+          <strong>{{ cardToDelete.nameDesc || cardToDelete.category }}</strong> 카드가 보드에서 삭제돼요.
+        </p>
+        <p v-if="cardDeleteError" class="form-error" role="alert">{{ cardDeleteError }}</p>
+        <div class="delete-actions">
+          <button class="button quiet" type="button" autofocus :disabled="isDeletingCard"
+                  @click="cancelCardDeletion">취소</button>
+          <button class="button primary delete-confirm" type="submit" :disabled="isDeletingCard">
+            {{ isDeletingCard ? '삭제 중…' : '카드 삭제' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
 
 <style scoped>
+.delete-dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--basalt);
+  box-shadow: var(--shadow);
+}
+.delete-dialog::backdrop { background: rgb(46 30 23 / 46%); }
+.delete-dialog form { display: grid; gap: 12px; }
+.delete-dialog h2 { font-size: 22px; }
+.delete-dialog p { overflow-wrap: anywhere; }
+.delete-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.delete-actions .button { min-height: 44px; }
+.delete-actions .delete-confirm { border-color: var(--error); background: var(--error); }
+
 .workspace {
   display: flex;
   flex-direction: column;

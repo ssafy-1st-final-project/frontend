@@ -14,7 +14,7 @@ const props = defineProps({
   pendingMove: { type: Object, default: null },
   moveError: { type: String, default: '' },
 })
-const emit = defineEmits(['edit-card', 'move-card'])
+const emit = defineEmits(['edit-card', 'move-card', 'delete-card'])
 
 const { fitView, zoomIn, zoomOut } = setupVueFlow()
 const nodes = ref([])
@@ -89,13 +89,23 @@ function finishMove({ node }) {
               <small>
                 <template v-if="data.card.nameDesc">{{ data.card.category }} · </template>{{ data.author }}
               </small>
-              <button
-                class="button quiet nodrag nopan edit-card"
-                type="button"
-                :aria-label="`${data.card.nameDesc || data.card.category} 카드 수정`"
-                :disabled="busy || formOpen"
-                @click="emit('edit-card', data.card, $event.currentTarget)"
-              >수정</button>
+              <div class="card-actions nodrag nopan" @dblclick.stop>
+                <button
+                  class="button quiet edit-card"
+                  type="button"
+                  :aria-label="`${data.card.nameDesc || data.card.category} 카드 수정`"
+                  :disabled="busy || formOpen"
+                  @click="emit('edit-card', data.card, $event.currentTarget)"
+                >수정</button>
+                <button
+                  class="button quiet delete-card"
+                  type="button"
+                  aria-haspopup="dialog"
+                  :aria-label="`${data.card.nameDesc || data.card.category} 카드 삭제`"
+                  :disabled="busy || formOpen"
+                  @click="emit('delete-card', data.card, $event.currentTarget)"
+                >삭제</button>
+              </div>
             </div>
           </div>
         </article>
@@ -131,7 +141,9 @@ function finishMove({ node }) {
 }
 .card-details { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .card-details small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.edit-card { flex: none; min-height: 28px; padding-inline: 4px; font-size: 12px; text-decoration: underline; }
+.card-actions { display: flex; flex: none; gap: 2px; }
+.card-actions .button { min-height: 28px; padding-inline: 4px; font-size: 12px; text-decoration: underline; }
+.card-actions .delete-card { color: var(--error); }
 .canvas-controls, .canvas-feedback { border-radius: 14px; background: var(--paper); box-shadow: var(--shadow); }
 .canvas-controls { display: flex; align-items: center; padding: 3px; white-space: nowrap; }
 .canvas-controls .button { min-height: 32px; padding-inline: 12px; }
