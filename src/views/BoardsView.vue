@@ -1,9 +1,9 @@
 <script setup>
-// 참여한 여행 보드 목록과 계정 메뉴를 표시합니다.
-import { onMounted, ref } from 'vue'
+// 내 보드 목록과 계정 메뉴를 표시하고 생성자의 보드 삭제를 처리합니다.
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
-import { requestMyBoards } from '../api/boards'
+import { deleteBoard, requestMyBoards } from '../api/boards'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
 
@@ -15,6 +15,13 @@ const boards = ref([])
 const listStatus = ref('loading')
 const logoutError = ref('')
 const signingOut = ref(false)
+const listHeading = useTemplateRef('listHeading')
+const deleteDialog = useTemplateRef('deleteDialog')
+const boardToDelete = ref(null)
+const isDeletingBoard = ref(false)
+const deleteError = ref('')
+const deleteNotice = ref('')
+let deleteTrigger = null
 
 // 내 보드 목록을 가져오고, 세션이 끝났으면 로그인으로 돌아갑니다.
 async function loadBoards() {
@@ -33,6 +40,65 @@ async function loadBoards() {
   }
 }
 
+// 생성자가 선택한 보드의 삭제 확인창을 엽니다.
+async function confirmBoardDeletion(board, trigger) {
+  if (board.role !== 'CREATOR' || boardToDelete.value) return
+  boardToDelete.value = board
+  deleteTrigger = trigger
+  deleteError.value = ''
+  deleteNotice.value = ''
+  await nextTick()
+  deleteDialog.value?.showModal()
+}
+
+function cancelBoardDeletion() {
+  if (isDeletingBoard.value) return
+  deleteDialog.value?.close()
+  boardToDelete.value = null
+  deleteTrigger?.focus()
+  deleteTrigger = null
+}
+
+// 삭제가 확인된 보드만 목록에서 제거합니다.
+async function submitBoardDeletion() {
+  const board = boardToDelete.value
+  if (board?.role !== 'CREATOR' || isDeletingBoard.value) return
+  isDeletingBoard.value = true
+  deleteError.value = ''
+  let alreadyDeleted = false
+
+  try {
+    await deleteBoard(board.boardId)
+  } catch (error) {
+    if (boardToDelete.value !== board) return
+    if (error instanceof ApiError && error.status === 401) {
+      session.account = null
+      await router.replace({ name: 'login', query: { error: 'session' } })
+      return
+    }
+    if (error instanceof ApiError && error.body.code === 'ERR_ONBOARDING_REQUIRED') {
+      await router.replace({ name: 'onboarding' })
+      return
+    }
+    alreadyDeleted = error instanceof ApiError && error.status === 404 && error.body.code === 'ERR_NOT_FOUND'
+    if (!alreadyDeleted) {
+      deleteError.value = requestMessage(error)
+      return
+    }
+  } finally {
+    isDeletingBoard.value = false
+  }
+
+  if (boardToDelete.value !== board) return
+  deleteDialog.value?.close()
+  boardToDelete.value = null
+  deleteTrigger = null
+  boards.value = boards.value.filter(item => item.boardId !== board.boardId)
+  deleteNotice.value = alreadyDeleted ? '이미 삭제된 보드예요.' : '보드를 삭제했어요.'
+  await nextTick()
+  listHeading.value?.focus({ preventScroll: true })
+}
+
 // 로그아웃이 끝나면 로그인 화면으로 이동합니다.
 async function logout() {
   signingOut.value = true
@@ -48,6 +114,10 @@ async function logout() {
 }
 
 onMounted(loadBoards)
+onBeforeUnmount(() => {
+  boardToDelete.value = null
+  deleteTrigger = null
+})
 </script>
 
 <template>
@@ -63,11 +133,12 @@ onMounted(loadBoards)
     </div>
   </header>
   <main class="board-main">
-    <h1>내 보드</h1>
+    <h1 ref="listHeading" tabindex="-1">내 보드</h1>
     <p v-if="logoutError" class="form-error" role="alert">{{ logoutError }}</p>
     <p v-if="route.query.error === 'board-forbidden'" class="form-error" role="alert">
       참여 중인 보드만 열 수 있어요.
     </p>
+    <p v-if="deleteNotice" class="board-delete-notice" role="status">{{ deleteNotice }}</p>
     <div class="board-grid">
       <RouterLink class="board-new" :to="{ name: 'board-create' }">
         <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
@@ -75,19 +146,24 @@ onMounted(loadBoards)
         </svg>
         <span>새 보드 만들기</span>
       </RouterLink>
-      <RouterLink
-        v-for="board in boards"
-        :key="board.boardId"
-        class="board-tile"
-        :to="{ name: 'board-detail', params: { boardId: board.boardId } }"
-      >
-        <div class="board-thumb dotted-canvas" aria-hidden="true"></div>
-        <div class="board-info">
-          <h2>{{ board.title }}</h2>
-          <small>{{ board.startDate }} ~ {{ board.endDate }} · {{ board.role === 'CREATOR' ? '내가 만듦' : '참여 중' }} · {{ board.memberCount }}명</small>
-          <small v-if="board.confirmed" class="board-confirmed">일정 확정</small>
-        </div>
-      </RouterLink>
+      <article v-for="board in boards" :key="board.boardId" class="board-tile">
+        <RouterLink class="board-open" :to="{ name: 'board-detail', params: { boardId: board.boardId } }">
+          <div class="board-thumb dotted-canvas" aria-hidden="true"></div>
+          <div class="board-info">
+            <h2>{{ board.title }}</h2>
+            <small>{{ board.startDate }} ~ {{ board.endDate }} · {{ board.role === 'CREATOR' ? '내가 만듦' : '참여 중' }} · {{ board.memberCount }}명</small>
+            <small v-if="board.confirmed" class="board-confirmed">일정 확정</small>
+          </div>
+        </RouterLink>
+        <button
+          v-if="board.role === 'CREATOR'"
+          class="button board-delete-entry"
+          type="button"
+          :aria-label="`보드 삭제: ${board.title}`"
+          aria-haspopup="dialog"
+          @click="confirmBoardDeletion(board, $event.currentTarget)"
+        >보드 삭제</button>
+      </article>
     </div>
     <p v-if="listStatus === 'loading'" class="board-message" role="status">보드를 불러오는 중…</p>
     <p v-else-if="listStatus === 'unavailable'" class="board-message" role="status">보드 목록을 준비하고 있어요.</p>
@@ -95,5 +171,52 @@ onMounted(loadBoards)
       보드를 불러오지 못했어요. <button class="button" type="button" @click="loadBoards">다시 시도</button>
     </p>
     <p v-else-if="boards.length === 0" class="board-message">아직 참여 중인 보드가 없어요.</p>
+    <dialog
+      v-if="boardToDelete"
+      ref="deleteDialog"
+      class="board-delete-dialog"
+      role="alertdialog"
+      aria-labelledby="board-delete-title"
+      aria-describedby="board-delete-description"
+      @cancel.prevent="cancelBoardDeletion"
+    >
+      <form :aria-busy="isDeletingBoard" @submit.prevent="submitBoardDeletion">
+        <h2 id="board-delete-title">보드를 삭제할까요?</h2>
+        <p id="board-delete-description">
+          <strong>{{ boardToDelete.title }}</strong> 보드와 카드를 모든 참여자가 더 이상 열 수 없어요.
+        </p>
+        <p v-if="deleteError" class="form-error" role="alert">{{ deleteError }}</p>
+        <div class="board-delete-actions">
+          <button class="button quiet" type="button" autofocus :disabled="isDeletingBoard"
+                  @click="cancelBoardDeletion">취소</button>
+          <button class="button primary board-delete-confirm" type="submit" :disabled="isDeletingBoard">
+            {{ isDeletingBoard ? '삭제 중…' : '보드 삭제' }}
+          </button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
+
+<style scoped>
+.board-tile { position: relative; }
+.board-open { display: block; min-height: 100%; color: inherit; text-decoration: none; }
+.board-open:focus-visible { outline-offset: -4px; }
+.board-delete-entry { position: absolute; top: 12px; right: 12px; background: var(--paper); }
+.board-delete-entry:hover { color: var(--error); }
+.board-delete-notice { margin-bottom: 12px; color: var(--muted); }
+.board-delete-dialog {
+  width: min(420px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--basalt);
+}
+.board-delete-dialog::backdrop { background: rgb(46 30 23 / 46%); }
+.board-delete-dialog form { display: grid; gap: 12px; }
+.board-delete-dialog h2 { font-size: 22px; }
+.board-delete-dialog p { overflow-wrap: anywhere; }
+.board-delete-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.board-delete-actions .board-delete-confirm { border-color: var(--error); background: var(--error); }
+</style>

@@ -16,6 +16,11 @@ export function requestBoard(boardId, signal) {
   return request(`/boards/${encodeURIComponent(boardId)}`, { cache: 'no-store', signal })
 }
 
+// 생성자의 보드 삭제 요청을 보내고 본문 없는 성공 응답을 기다립니다.
+export function deleteBoard(boardId) {
+  return remove(`/boards/${encodeURIComponent(boardId)}`)
+}
+
 // 보드에 카드를 저장하고 화면에 표시할 카드 정보를 받습니다.
 export function createBoardCard(boardId, card) {
   return postJson(`/boards/${encodeURIComponent(boardId)}/cards`, card)
