@@ -7,7 +7,7 @@ const RECONNECT_DELAY = 1500
 const CONNECTION_TIMEOUT = 5000
 const CARD_EVENTS = new Set(['CARD_CREATED', 'CARD_UPDATED', 'CARD_MOVED'])
 
-export function useBoardSubscription(boardId, { onCard, onMember, syncBoard }) {
+export function useBoardSubscription(boardId, { onCard, onCardDeleted, onMember, syncBoard }) {
   const connectionStatus = ref('connecting')
 
   watch(boardId, (id, _previous, onCleanup) => {
@@ -54,6 +54,7 @@ export function useBoardSubscription(boardId, { onCard, onMember, syncBoard }) {
         if (lifetime.signal.aborted || sync.signal.aborted) return
         const event = readBoardEvent(message.body, id)
         if (event?.type === 'MEMBER_JOINED') onMember(event.member)
+        else if (event?.type === 'CARD_DELETED') onCardDeleted(event.cardId)
         else if (event) onCard(event.card)
       })
 
@@ -92,6 +93,7 @@ function readBoardEvent(body, boardId) {
     if (event?.boardId !== boardId) return null
     if (event.type === 'MEMBER_JOINED' && Number.isInteger(event.member?.memberId)
       && typeof event.member.nickname === 'string') return event
+    if (event.type === 'CARD_DELETED' && Number.isInteger(event.cardId)) return event
     if (CARD_EVENTS.has(event.type)
       && Number.isInteger(event.card?.cardId) && Number.isInteger(event.card.version)) return event
   } catch {

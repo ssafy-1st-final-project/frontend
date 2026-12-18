@@ -64,6 +64,7 @@ const formImagePreview = computed(() => cardImage.value?.preview
 const subscribedBoardId = computed(() => session.account && status.value === 'ready' ? board.value?.boardId : null)
 const connectionStatus = useBoardSubscription(subscribedBoardId, {
   onCard: card => applySavedCard(board.value, card),
+  onCardDeleted: cardId => applyCardDeletion(board.value, cardId),
   onMember: addJoinedMember,
   syncBoard: synchronizeBoard,
 })
@@ -131,8 +132,7 @@ async function submitCardDeletion() {
   }
 
   if (board.value !== currentBoard) return
-  deletedCardIds.add(cardId)
-  currentBoard.cards = currentBoard.cards.filter(card => card.cardId !== cardId)
+  applyCardDeletion(currentBoard, cardId)
   cardNotice.value = alreadyDeleted ? '이미 삭제된 카드예요.' : '카드를 삭제했어요.'
   deleteDialog.value?.close()
   cardToDelete.value = null
@@ -257,6 +257,13 @@ async function redirectForBoardAccess(error) {
   return true
 }
 
+// 같은 삭제가 HTTP 응답과 WebSocket으로 도착해도 한 번만 제거합니다.
+function applyCardDeletion(currentBoard, cardId) {
+  if (deletedCardIds.has(cardId)) return
+  deletedCardIds.add(cardId)
+  currentBoard.cards = currentBoard.cards.filter(card => card.cardId !== cardId)
+}
+
 // 같은 저장의 HTTP 응답과 WebSocket 이벤트는 카드 ID와 버전으로 한 번만 반영합니다.
 function applySavedCard(currentBoard, card) {
   if (deletedCardIds.has(card.cardId)) return null
@@ -283,7 +290,7 @@ function addJoinedMember(member) {
 // 조회와 이벤트 수신이 겹치면 조회를 시작한 뒤 들어온 카드와 멤버를 보존합니다.
 async function synchronizeBoard(signal) {
   const currentBoard = board.value
-  const startingCards = new Map(currentBoard.cards.map(card => [card.cardId, card]))
+  const startingCardIds = new Set(currentBoard.cards.map(card => card.cardId))
   const startingMemberIds = new Set(currentBoard.members.map(member => member.memberId))
   try {
     const detail = await requestBoard(currentBoard.boardId, signal)
@@ -291,9 +298,14 @@ async function synchronizeBoard(signal) {
 
     const cards = new Map(detail.cards.filter(card => !deletedCardIds.has(card.cardId))
       .map(card => [card.cardId, card]))
+    // 재연결 전 삭제된 카드도 기억해서 뒤늦은 이벤트로 복원되지 않게 합니다.
+    for (const cardId of startingCardIds) {
+      if (!cards.has(cardId)) deletedCardIds.add(cardId)
+    }
     for (const card of currentBoard.cards) {
+      if (deletedCardIds.has(card.cardId)) continue
       const snapshot = cards.get(card.cardId)
-      if (snapshot ? snapshot.version < card.version : startingCards.get(card.cardId) !== card) {
+      if (!snapshot || snapshot.version < card.version) {
         cards.set(card.cardId, card)
       }
     }
