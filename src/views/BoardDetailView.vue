@@ -65,6 +65,7 @@ const subscribedBoardId = computed(() => session.account && status.value === 're
 const connectionStatus = useBoardSubscription(subscribedBoardId, {
   onCard: card => applySavedCard(board.value, card),
   onCardDeleted: cardId => applyCardDeletion(board.value, cardId),
+  onBoardDeleted: exitDeletedBoard,
   onMember: addJoinedMember,
   syncBoard: synchronizeBoard,
 })
@@ -257,6 +258,19 @@ async function redirectForBoardAccess(error) {
   return true
 }
 
+// 보드 참조를 먼저 비워 구독과 진행 중인 화면 갱신을 정리합니다.
+async function exitDeletedBoard() {
+  const currentBoard = board.value
+  if (!currentBoard) return
+  const myMember = currentBoard.members.find(member => member.memberId === currentBoard.myMemberId)
+  board.value = null
+  status.value = 'missing'
+  await router.replace({
+    name: 'boards',
+    state: { deletedBoardTitle: myMember?.role === 'MEMBER' ? currentBoard.title : null },
+  })
+}
+
 // 같은 삭제가 HTTP 응답과 WebSocket으로 도착해도 한 번만 제거합니다.
 function applyCardDeletion(currentBoard, cardId) {
   if (deletedCardIds.has(cardId)) return
@@ -322,6 +336,10 @@ async function synchronizeBoard(signal) {
   } catch (error) {
     if (signal.aborted || board.value !== currentBoard || await redirectForBoardAccess(error)) return
     if (error instanceof ApiError && error.status === 404) {
+      if (error.body.code === 'ERR_NOT_FOUND') {
+        await exitDeletedBoard()
+        return
+      }
       board.value = null
       status.value = 'missing'
       return
