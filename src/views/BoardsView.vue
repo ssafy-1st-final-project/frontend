@@ -1,10 +1,11 @@
 <script setup>
 // 내 보드 목록과 계정 메뉴를 표시하고 생성자의 보드 삭제를 처리합니다.
-import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
 import { deleteBoard, requestMyBoards } from '../api/boards'
 import BrandMark from '../components/BrandMark.vue'
+import { useBoardSocket } from '../composables/useBoardSocket'
 import { useSession } from '../stores/session'
 
 const router = useRouter()
@@ -17,26 +18,76 @@ const logoutError = ref('')
 const signingOut = ref(false)
 const listHeading = useTemplateRef('listHeading')
 const deleteDialog = useTemplateRef('deleteDialog')
+const deletionNoticeDialog = useTemplateRef('deletionNoticeDialog')
 const boardToDelete = ref(null)
 const isDeletingBoard = ref(false)
 const deleteError = ref('')
-const deleteNotice = ref('')
+const deletedBoardTitles = ref([])
+// 이전 목록 응답이 늦게 돌아와도 삭제된 보드를 복원하지 않습니다.
+const deletedBoardIds = new Set()
 let deleteTrigger = null
+let pendingList
+
+const boardListTopic = computed(() => {
+  const userId = session.account?.userId
+  return userId == null ? null : `/topic/users/${userId}/boards`
+})
+useBoardSocket(boardListTopic, {
+  onMessage: receiveBoardListEvent,
+  synchronize: signal => loadBoards(signal),
+})
 
 // 내 보드 목록을 가져오고, 세션이 끝났으면 로그인으로 돌아갑니다.
-async function loadBoards() {
-  listStatus.value = 'loading'
+async function loadBoards(signal) {
+  pendingList?.abort()
+  const request = new AbortController()
+  pendingList = request
+  const requestSignal = signal ? AbortSignal.any([request.signal, signal]) : request.signal
+  const hasList = listStatus.value === 'ready'
+  if (!hasList) listStatus.value = 'loading'
   try {
-    const result = await requestMyBoards()
-    boards.value = result.items
+    const result = await requestMyBoards(requestSignal)
+    if (requestSignal.aborted) return
+    const currentIds = new Set(result.items.map(board => board.boardId))
+    for (const board of boards.value) {
+      if (!currentIds.has(board.boardId)) applyRemoteBoardDeletion(board.boardId)
+    }
+    boards.value = result.items.filter(board => !deletedBoardIds.has(board.boardId))
     listStatus.value = 'ready'
   } catch (error) {
+    if (requestSignal.aborted) return
     if (error instanceof ApiError && error.status === 401) {
       session.account = null
       await router.replace({ name: 'login' })
       return
     }
-    listStatus.value = error instanceof ApiError && error.status === 404 ? 'unavailable' : 'error'
+    if (!hasList) listStatus.value = error instanceof ApiError && error.status === 404 ? 'unavailable' : 'error'
+  }
+}
+
+// 내 보드 목록 주제에서 받은 삭제 이벤트만 처리합니다.
+function receiveBoardListEvent(body) {
+  let event
+  try {
+    event = JSON.parse(body)
+  } catch {
+    return
+  }
+  if (event?.type === 'BOARD_DELETED' && Number.isSafeInteger(event.boardId) && event.boardId > 0) {
+    applyRemoteBoardDeletion(event.boardId)
+  }
+}
+
+function applyRemoteBoardDeletion(boardId) {
+  if (deletedBoardIds.has(boardId)) return
+  deletedBoardIds.add(boardId)
+  const deletedBoard = boards.value.find(board => board.boardId === boardId)
+  if (!deletedBoard) return
+  boards.value = boards.value.filter(board => board.boardId !== boardId)
+  if (deletedBoard.role === 'MEMBER') deletedBoardTitles.value.push(deletedBoard.title)
+  if (!isDeletingBoard.value && boardToDelete.value?.boardId === boardId) {
+    cancelBoardDeletion()
+    listHeading.value?.focus({ preventScroll: true })
   }
 }
 
@@ -46,7 +97,6 @@ async function confirmBoardDeletion(board, trigger) {
   boardToDelete.value = board
   deleteTrigger = trigger
   deleteError.value = ''
-  deleteNotice.value = ''
   await nextTick()
   deleteDialog.value?.showModal()
 }
@@ -65,7 +115,6 @@ async function submitBoardDeletion() {
   if (board?.role !== 'CREATOR' || isDeletingBoard.value) return
   isDeletingBoard.value = true
   deleteError.value = ''
-  let alreadyDeleted = false
 
   try {
     await deleteBoard(board.boardId)
@@ -80,7 +129,7 @@ async function submitBoardDeletion() {
       await router.replace({ name: 'onboarding' })
       return
     }
-    alreadyDeleted = error instanceof ApiError && error.status === 404 && error.body.code === 'ERR_NOT_FOUND'
+    const alreadyDeleted = error instanceof ApiError && error.status === 404 && error.body.code === 'ERR_NOT_FOUND'
     if (!alreadyDeleted) {
       deleteError.value = requestMessage(error)
       return
@@ -93,8 +142,8 @@ async function submitBoardDeletion() {
   deleteDialog.value?.close()
   boardToDelete.value = null
   deleteTrigger = null
+  deletedBoardIds.add(board.boardId)
   boards.value = boards.value.filter(item => item.boardId !== board.boardId)
-  deleteNotice.value = alreadyDeleted ? '이미 삭제된 보드예요.' : '보드를 삭제했어요.'
   await nextTick()
   listHeading.value?.focus({ preventScroll: true })
 }
@@ -113,8 +162,23 @@ async function logout() {
   }
 }
 
-onMounted(loadBoards)
+// 다른 보드의 삭제 확인창이 열려 있으면 안내 모달을 이어서 표시합니다.
+watch([() => deletedBoardTitles.value.length, boardToDelete], ([noticeCount, pendingDeletion]) => {
+  const dialog = deletionNoticeDialog.value
+  if (noticeCount && !pendingDeletion && dialog && !dialog.open) dialog.showModal()
+}, { flush: 'post' })
+
+onMounted(() => {
+  const history = router.options.history
+  const title = history.state.deletedBoardTitle
+  if (typeof title === 'string') {
+    deletedBoardTitles.value.push(title)
+    history.replace(route.fullPath, { deletedBoardTitle: null })
+  }
+  void loadBoards()
+})
 onBeforeUnmount(() => {
+  pendingList?.abort()
   boardToDelete.value = null
   deleteTrigger = null
 })
@@ -138,7 +202,6 @@ onBeforeUnmount(() => {
     <p v-if="route.query.error === 'board-forbidden'" class="form-error" role="alert">
       참여 중인 보드만 열 수 있어요.
     </p>
-    <p v-if="deleteNotice" class="board-delete-notice" role="status">{{ deleteNotice }}</p>
     <div class="board-grid">
       <RouterLink class="board-new" :to="{ name: 'board-create' }">
         <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
@@ -168,7 +231,7 @@ onBeforeUnmount(() => {
     <p v-if="listStatus === 'loading'" class="board-message" role="status">보드를 불러오는 중…</p>
     <p v-else-if="listStatus === 'unavailable'" class="board-message" role="status">보드 목록을 준비하고 있어요.</p>
     <p v-else-if="listStatus === 'error'" class="board-message" role="alert">
-      보드를 불러오지 못했어요. <button class="button" type="button" @click="loadBoards">다시 시도</button>
+      보드를 불러오지 못했어요. <button class="button" type="button" @click="loadBoards()">다시 시도</button>
     </p>
     <p v-else-if="boards.length === 0" class="board-message">아직 참여 중인 보드가 없어요.</p>
     <dialog
@@ -195,6 +258,21 @@ onBeforeUnmount(() => {
         </div>
       </form>
     </dialog>
+    <dialog
+      v-if="deletedBoardTitles.length"
+      ref="deletionNoticeDialog"
+      class="board-delete-dialog"
+      role="alertdialog"
+      aria-labelledby="board-deletion-notice"
+      @close="deletedBoardTitles.shift()"
+    >
+      <form method="dialog">
+        <h2 id="board-deletion-notice">'{{ deletedBoardTitles[0] }}' 보드가 삭제됐어요.</h2>
+        <div class="board-delete-actions">
+          <button class="button primary" type="submit" autofocus>확인</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
 
@@ -204,7 +282,6 @@ onBeforeUnmount(() => {
 .board-open:focus-visible { outline-offset: -4px; }
 .board-delete-entry { position: absolute; top: 12px; right: 12px; background: var(--paper); }
 .board-delete-entry:hover { color: var(--error); }
-.board-delete-notice { margin-bottom: 12px; color: var(--muted); }
 .board-delete-dialog {
   width: min(420px, calc(100% - 32px));
   padding: 24px;
@@ -215,7 +292,7 @@ onBeforeUnmount(() => {
 }
 .board-delete-dialog::backdrop { background: rgb(46 30 23 / 46%); }
 .board-delete-dialog form { display: grid; gap: 12px; }
-.board-delete-dialog h2 { font-size: 22px; }
+.board-delete-dialog h2 { font-size: 22px; overflow-wrap: anywhere; }
 .board-delete-dialog p { overflow-wrap: anywhere; }
 .board-delete-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .board-delete-actions .board-delete-confirm { border-color: var(--error); background: var(--error); }

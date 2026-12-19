@@ -7,8 +7,8 @@ export function createBoard(trip) {
 }
 
 // 로그인한 계정의 보드 목록을 서버에서 읽습니다.
-export function requestMyBoards() {
-  return request('/me/boards', { cache: 'no-store' })
+export function requestMyBoards(signal) {
+  return request('/me/boards', { cache: 'no-store', signal })
 }
 
 // 보드 정보와 멤버, 활성 카드를 조회합니다.
