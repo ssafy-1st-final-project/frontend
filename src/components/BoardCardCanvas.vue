@@ -176,9 +176,8 @@ function finishMove({ node }) {
           </div>
         </article>
       </template>
-      <Panel v-if="pendingMove || moveError" position="top-center" class="canvas-feedback">
-        <p v-if="moveError" class="form-error" role="alert">{{ moveError }}</p>
-        <p v-else class="help" role="status">위치를 저장하는 중이에요.</p>
+      <Panel v-if="moveError" position="top-center" class="canvas-feedback">
+        <p class="form-error" role="alert">{{ moveError }}</p>
       </Panel>
       <Panel position="bottom-center" class="canvas-controls">
         <button class="button quiet" type="button" aria-label="축소" @click="zoomOut()">−</button>
