@@ -23,6 +23,7 @@ const place = ref(props.card?.placeId == null ? null : {
   placeId: props.card.placeId,
   name: props.card.placeName ?? '저장된 장소',
   address: props.card.placeAddress,
+  openingHours: props.card.openingHours,
 })
 const hasSubmitted = ref(false)
 const categoryGroup = useTemplateRef('categoryGroup')
