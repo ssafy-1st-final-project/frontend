@@ -3,8 +3,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
+import { applyArrangement, previewArrangement } from '../api/arrangements'
 import { createBoardCard, deleteBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
+import BoardArrangementPanel from '../components/BoardArrangementPanel.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BoardInviteShare from '../components/BoardInviteShare.vue'
 import BrandMark from '../components/BrandMark.vue'
@@ -36,6 +38,13 @@ const moveError = ref('')
 const cardFieldErrors = ref({})
 const cardSaveError = ref('')
 const cardNotice = ref('')
+const isArrangementOpen = ref(false)
+const arrangementAxis = ref('REGION')
+const arrangementPreview = shallowRef(null)
+const arrangementPending = ref('')
+const arrangementError = ref('')
+const arrangementNotice = ref('')
+const arrangeButton = useTemplateRef('arrangeButton')
 const deleteDialog = useTemplateRef('deleteDialog')
 const cardToDelete = shallowRef(null)
 const isDeletingCard = ref(false)
@@ -64,6 +73,7 @@ const formImagePreview = computed(() => cardImage.value?.preview
 const subscribedBoardId = computed(() => session.account && status.value === 'ready' ? board.value?.boardId : null)
 const connectionStatus = useBoardSubscription(subscribedBoardId, {
   onCard: card => applySavedCard(board.value, card),
+  onCardsMoved: applyArrangementEvent,
   onCardDeleted: cardId => applyCardDeletion(board.value, cardId),
   onBoardDeleted: exitDeletedBoard,
   onMember: addJoinedMember,
@@ -83,7 +93,7 @@ function openCardForm(origin = 'card') {
 }
 
 function editCard(card, trigger) {
-  if (isCardFormOpen.value || isSavingCard.value) return
+  if (isCardFormOpen.value || isSavingCard.value || isArrangementOpen.value) return
   editingCard.value = card
   editTrigger = trigger
   openCardForm('edit')
@@ -193,7 +203,7 @@ function selectCardImage(event) {
 
 // 메모 등 텍스트 입력에서의 붙여넣기는 브라우저 기본 동작을 따릅니다.
 function pasteCardImage(event) {
-  if (!board.value || isSavingCard.value || event.defaultPrevented) return
+  if (!board.value || isSavingCard.value || isArrangementOpen.value || event.defaultPrevented) return
   const target = event.target
   if (target instanceof HTMLElement
     && (target.isContentEditable || target.matches('textarea, input:not([type="radio"])'))) return
@@ -213,14 +223,14 @@ function allowCardImageDrop(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  transfer.dropEffect = board.value && !isSavingCard.value ? 'copy' : 'none'
+  transfer.dropEffect = board.value && !isSavingCard.value && !isArrangementOpen.value ? 'copy' : 'none'
 }
 
 function dropCardImage(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  if (!board.value || isSavingCard.value) return
+  if (!board.value || isSavingCard.value || isArrangementOpen.value) return
 
   const { files } = transfer
   if (files.length > 1) {
@@ -293,6 +303,105 @@ function applySavedCard(currentBoard, card) {
   return card
 }
 
+// 묶음 이벤트의 좌표를 한 번에 반영합니다. 빠진 버전이 있으면 상세에서 카드 정보를 다시 읽습니다.
+function applyArrangementEvent(event) {
+  const currentBoard = board.value
+  if (!currentBoard) return
+  const moves = new Map(event.cards.map(move => [move.cardId, move]))
+  let needsSync = event.cards.some(move => !deletedCardIds.has(move.cardId)
+    && !currentBoard.cards.some(card => card.cardId === move.cardId))
+  currentBoard.cards = currentBoard.cards.map(card => {
+    const move = moves.get(card.cardId)
+    if (!move || move.version <= card.version) return card
+    if (move.version !== card.version + 1) {
+      needsSync = true
+      return card
+    }
+    return { ...card, posX: move.x, posY: move.y, version: move.version }
+  })
+  if (needsSync) void refreshArrangementBoard(currentBoard)
+  if (event.byMemberId !== currentBoard.myMemberId) {
+    arrangementNotice.value = `다른 참여자가 카드 ${event.cards.length}장을 정리했어요.`
+  }
+}
+
+// 적용 응답을 받았거나 이벤트의 버전이 건너뛴 경우 서버의 카드 상태를 확인합니다.
+async function refreshArrangementBoard(currentBoard) {
+  try {
+    await synchronizeBoard()
+  } catch {
+    if (board.value === currentBoard) moveError.value = '최신 카드 위치를 불러오지 못했어요. 다시 연결해 주세요.'
+  }
+}
+
+function resetArrangement() {
+  isArrangementOpen.value = false
+  arrangementPreview.value = null
+  arrangementPending.value = ''
+  arrangementError.value = ''
+}
+
+async function closeArrangement() {
+  resetArrangement()
+  await nextTick()
+  arrangeButton.value?.focus()
+}
+
+// 기본 권역 미리보기를 연 뒤 같은 패널에서 테마 기준으로도 요청할 수 있습니다.
+function openArrangement() {
+  if (isArrangementOpen.value || isCardFormOpen.value || isSavingCard.value) return
+  isArrangementOpen.value = true
+  arrangementNotice.value = ''
+  void selectArrangementAxis('REGION')
+}
+
+async function selectArrangementAxis(axis) {
+  const currentBoard = board.value
+  if (!currentBoard || arrangementPending.value || arrangementPreview.value?.axis === axis) return
+  arrangementAxis.value = axis
+  arrangementPending.value = 'preview'
+  arrangementError.value = ''
+  arrangementPreview.value = null
+  try {
+    const preview = await previewArrangement(currentBoard.boardId, axis)
+    if (board.value === currentBoard) arrangementPreview.value = preview
+  } catch (error) {
+    if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    arrangementError.value = requestMessage(error)
+  } finally {
+    if (board.value === currentBoard) arrangementPending.value = ''
+  }
+}
+
+// 이동 결과는 서버에서 받고 편집이 겹쳐 건너뛴 카드 수도 표시합니다.
+async function submitArrangement() {
+  const currentBoard = board.value
+  const preview = arrangementPreview.value
+  if (!currentBoard || !preview || arrangementPending.value) return
+  arrangementPending.value = 'apply'
+  arrangementError.value = ''
+  try {
+    const result = await applyArrangement(preview.arrangementId)
+    if (board.value !== currentBoard) return
+    await closeArrangement()
+    arrangementNotice.value = result.skippedCount
+      ? `카드 ${result.movedCount}장을 옮겼어요. 변경된 카드 ${result.skippedCount}장은 건너뛰었어요.`
+      : `카드 ${result.movedCount}장을 옮겼어요.`
+    await refreshArrangementBoard(currentBoard)
+  } catch (error) {
+    if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    if (error instanceof ApiError && ['ERR_ARRANGEMENT_STALE', 'ERR_NOT_FOUND'].includes(error.body.code)) {
+      await closeArrangement()
+      arrangementNotice.value = '이 미리보기를 적용할 수 없어요. 새로 정리해 주세요.'
+      await refreshArrangementBoard(currentBoard)
+      return
+    }
+    arrangementError.value = requestMessage(error)
+  } finally {
+    if (board.value === currentBoard) arrangementPending.value = ''
+  }
+}
+
 // 같은 멤버가 보드 조회와 입장 이벤트로 도착해도 아바타는 한 번만 표시합니다.
 function addJoinedMember(member) {
   const members = board.value.members
@@ -308,7 +417,7 @@ async function synchronizeBoard(signal) {
   const startingMemberIds = new Set(currentBoard.members.map(member => member.memberId))
   try {
     const detail = await requestBoard(currentBoard.boardId, signal)
-    if (signal.aborted || board.value !== currentBoard) return
+    if (signal?.aborted || board.value !== currentBoard) return
 
     const cards = new Map(detail.cards.filter(card => !deletedCardIds.has(card.cardId))
       .map(card => [card.cardId, card]))
@@ -334,7 +443,7 @@ async function synchronizeBoard(signal) {
       members: [...members.values()].sort((first, second) => first.memberId - second.memberId),
     })
   } catch (error) {
-    if (signal.aborted || board.value !== currentBoard || await redirectForBoardAccess(error)) return
+    if (signal?.aborted || board.value !== currentBoard || await redirectForBoardAccess(error)) return
     if (error instanceof ApiError && error.status === 404) {
       if (error.body.code === 'ERR_NOT_FOUND') {
         await exitDeletedBoard()
@@ -516,6 +625,8 @@ watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) =>
   moveError.value = ''
   clearCardImage()
   cardNotice.value = ''
+  resetArrangement()
+  arrangementNotice.value = ''
   board.value = null
   status.value = 'loading'
 
@@ -534,6 +645,7 @@ onMounted(() => document.addEventListener('paste', pasteCardImage))
 onBeforeUnmount(() => {
   document.removeEventListener('paste', pasteCardImage)
   clearCardImage()
+  resetArrangement()
   board.value = null
 })
 </script>
@@ -560,12 +672,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="board" class="workspace-actions">
+        <button v-if="board.cards.length" ref="arrangeButton" class="button workspace-bar arrange-button"
+                type="button" :aria-expanded="isArrangementOpen" :disabled="isCardFormOpen || isSavingCard"
+                :aria-controls="isArrangementOpen ? 'board-arrangement-panel' : undefined"
+                @click="openArrangement">AI로 정리</button>
         <button
           v-if="board.cards.length && !isCardFormOpen"
           ref="imageButton"
           class="button workspace-bar"
           type="button"
-          :disabled="isSavingCard"
+          :disabled="isSavingCard || isArrangementOpen"
           :aria-describedby="imageError ? 'board-image-error' : undefined"
           @click="chooseCardImage"
         >이미지 파일 선택</button>
@@ -576,7 +692,7 @@ onBeforeUnmount(() => {
           type="button"
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
-          :disabled="isCardFormOpen || isSavingCard"
+          :disabled="isCardFormOpen || isSavingCard || isArrangementOpen"
           @click="openCardForm()"
         >이미지 없이 추가</button>
         <div class="workspace-bar workspace-collaboration">
@@ -604,19 +720,21 @@ onBeforeUnmount(() => {
     </header>
 
     <p class="visually-hidden" role="status">{{ cardNotice }}</p>
+    <p v-if="arrangementNotice" class="arrangement-notice" role="status">{{ arrangementNotice }}</p>
     <p
       v-if="imageError && !isCardFormOpen && board?.cards.length"
       id="board-image-error"
       class="form-error workspace-image-error"
       role="alert"
     >{{ imageError }}</p>
-    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen }">
+    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen || isArrangementOpen }">
       <BoardCardCanvas
         v-if="board.cards.length"
         :cards="board.cards"
         :member-names="memberNames"
         :editing-id="editingCard?.cardId"
-        :form-open="isCardFormOpen"
+        :form-open="isCardFormOpen || isArrangementOpen"
+        :arrangement-preview="arrangementPreview"
         :busy="isSavingCard"
         :pending-move="pendingMove"
         :move-error="moveError"
@@ -659,6 +777,16 @@ onBeforeUnmount(() => {
         </template>
       </section>
 
+      <BoardArrangementPanel
+        v-if="isArrangementOpen"
+        :axis="arrangementAxis"
+        :preview="arrangementPreview"
+        :pending="arrangementPending"
+        :error="arrangementError"
+        @choose-axis="selectArrangementAxis"
+        @apply="submitArrangement"
+        @close="closeArrangement"
+      />
       <BoardCardForm
         v-if="isCardFormOpen"
         :key="editingCard ? `${editingCard.cardId}-${editingCard.version}` : 'new'"
@@ -748,6 +876,15 @@ onBeforeUnmount(() => {
   margin-inline-start: auto;
 }
 .workspace-image-error { align-self: flex-end; margin-top: 8px; }
+.arrangement-notice {
+  align-self: center;
+  margin-top: 10px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+.workspace-bar.arrange-button { background: #ffcb59; }
 .workspace-bar {
   display: flex;
   flex-wrap: wrap;
