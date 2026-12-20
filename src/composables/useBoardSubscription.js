@@ -4,12 +4,13 @@ import { useBoardSocket } from './useBoardSocket'
 
 const CARD_EVENTS = new Set(['CARD_CREATED', 'CARD_UPDATED', 'CARD_MOVED'])
 
-export function useBoardSubscription(boardId, { onCard, onCardDeleted, onBoardDeleted, onMember, syncBoard }) {
+export function useBoardSubscription(boardId, { onCard, onCardsMoved, onCardDeleted, onBoardDeleted, onMember, syncBoard }) {
   const destination = computed(() => boardId.value == null ? null : `/topic/boards/${boardId.value}`)
   return useBoardSocket(destination, {
     onMessage(body) {
       const event = readBoardEvent(body, boardId.value)
       if (event?.type === 'MEMBER_JOINED') onMember(event.member)
+      else if (event?.type === 'CARDS_MOVED') onCardsMoved(event)
       else if (event?.type === 'CARD_DELETED') onCardDeleted(event.cardId)
       else if (event?.type === 'BOARD_DELETED') void onBoardDeleted()
       else if (event) onCard(event.card)
@@ -27,6 +28,11 @@ function readBoardEvent(body, boardId) {
     if (event.type === 'MEMBER_JOINED' && Number.isInteger(event.member?.memberId)
       && typeof event.member.nickname === 'string') return event
     if (event.type === 'CARD_DELETED' && Number.isInteger(event.cardId)) return event
+    if (event.type === 'CARDS_MOVED' && Number.isInteger(event.arrangementId)
+      && Number.isInteger(event.byMemberId) && Array.isArray(event.cards) && event.cards.length
+      && event.cards.every(move => move && [move.cardId, move.x, move.y, move.version].every(Number.isInteger))) {
+      return event
+    }
     if (CARD_EVENTS.has(event.type)
       && Number.isInteger(event.card?.cardId) && Number.isInteger(event.card.version)) return event
   } catch {

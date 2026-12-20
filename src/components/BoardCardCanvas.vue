@@ -1,6 +1,6 @@
 <script setup>
 // 저장된 카드 좌표를 표시하고 드래그가 끝났을 때 최종 좌표를 전달합니다.
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { Panel, VueFlow, setupVueFlow } from '@xyflow/vue'
 import '@xyflow/vue/base.css'
 import { cardPosition } from '../utils/cardPositions'
@@ -13,16 +13,67 @@ const props = defineProps({
   busy: { type: Boolean, default: false },
   pendingMove: { type: Object, default: null },
   moveError: { type: String, default: '' },
+  arrangementPreview: { type: Object, default: null },
 })
 const emit = defineEmits(['edit-card', 'move-card', 'delete-card'])
 
 const { fitView, zoomIn, zoomOut } = setupVueFlow()
 const nodes = ref([])
 const initialViewport = { x: 16, y: 16, zoom: 1 }
+const CARD_WIDTH = 220
+const CARD_HEIGHT = 271
 let dragStart = null
+
+// 제안된 목적지와 이전 위치를 같은 캔버스 좌표계에 표시합니다.
+function arrangementNodes(preview) {
+  const cards = new Map(props.cards.map(card => [card.cardId, card]))
+  const groups = new Map(preview.groups.map(group => [group.key, []]))
+  const markers = []
+  for (const item of preview.items) {
+    const card = cards.get(item.cardId)
+    if (!card) continue
+    const key = (preview.axis === 'REGION' ? item.region : item.theme).key
+    groups.get(key)?.push(item.to)
+    markers.push({ id: `previous-${card.cardId}`, type: 'previous', position: item.from, zIndex: 0 })
+    markers.push({
+      id: String(card.cardId), type: 'travel', position: item.to, zIndex: 1,
+      data: { card, author: props.memberNames.get(card.authorMemberId) ?? '알 수 없는 작성자', proposed: true },
+    })
+    cards.delete(item.cardId)
+  }
+  for (const [key, points] of groups) {
+    if (!points.length) continue
+    let { x: left, y: top } = points[0]
+    let right = left
+    let bottom = top
+    for (const { x, y } of points) {
+      left = Math.min(left, x)
+      top = Math.min(top, y)
+      right = Math.max(right, x)
+      bottom = Math.max(bottom, y)
+    }
+    markers.push({
+      id: `group-${key}`, type: 'group', position: { x: left - 10, y: top - 10 }, zIndex: -1,
+      data: { key, width: right - left + CARD_WIDTH + 20, height: bottom - top + CARD_HEIGHT + 20 },
+    })
+  }
+  props.cards.forEach((card, index) => {
+    if (cards.has(card.cardId)) {
+      markers.push({
+        id: String(card.cardId), type: 'travel', position: cardPosition(card, index),
+        data: { card, author: props.memberNames.get(card.authorMemberId) ?? '알 수 없는 작성자' },
+      })
+    }
+  })
+  return markers
+}
 
 // 서버 카드가 바뀌거나 이동 요청이 끝나면 확정된 위치를 캔버스에 반영합니다.
 function syncNodes() {
+  if (props.arrangementPreview) {
+    nodes.value = arrangementNodes(props.arrangementPreview)
+    return
+  }
   const dragging = dragStart && nodes.value.find(node => node.id === String(dragStart.card.cardId))
   nodes.value = props.cards.map((card, index) => {
     if (dragging?.id === String(card.cardId)) return dragging
@@ -36,7 +87,13 @@ function syncNodes() {
   })
 }
 
-watch(() => [props.cards.slice(), props.memberNames, props.pendingMove, props.editingId], syncNodes, { immediate: true })
+watch(() => [props.cards.slice(), props.memberNames, props.pendingMove, props.editingId, props.arrangementPreview],
+  syncNodes, { immediate: true })
+
+watch(() => props.arrangementPreview, async () => {
+  await nextTick()
+  await fitView({ maxZoom: 1, padding: 0.16 })
+})
 
 function startMove({ node }) {
   dragStart = { card: node.data.card, position: { ...node.position } }
@@ -57,7 +114,7 @@ function finishMove({ node }) {
 </script>
 
 <template>
-  <section class="card-canvas" aria-label="보드 카드">
+  <section class="card-canvas" aria-label="보드 카드" :style="{ '--travel-card-width': `${CARD_WIDTH}px` }">
     <VueFlow
       v-model:nodes="nodes"
       :default-viewport="initialViewport"
@@ -72,10 +129,19 @@ function finishMove({ node }) {
       @node-drag-start="startMove"
       @node-drag-stop="finishMove"
     >
+      <template #node-group="{ data }">
+        <div class="arrangement-group" :class="{ unclassified: data.key === 'UNCLASSIFIED' }"
+             :style="{ width: `${data.width}px`, height: `${data.height}px` }">
+          <span>{{ data.key === 'UNCLASSIFIED' ? '미분류' : data.key }}</span>
+        </div>
+      </template>
+      <template #node-previous>
+        <div class="arrangement-previous" aria-hidden="true" />
+      </template>
       <template #node-travel="{ data }">
         <article
           class="board-tile travel-card"
-          :class="{ editing: data.card.cardId === editingId }"
+          :class="{ editing: data.card.cardId === editingId, proposed: data.proposed }"
           @dblclick.stop="emit('edit-card', data.card, $event.currentTarget.querySelector('.edit-card'))"
         >
           <img v-if="data.card.imageUrl" class="card-photo" :src="data.card.imageUrl"
@@ -89,7 +155,7 @@ function finishMove({ node }) {
               <small>
                 <template v-if="data.card.nameDesc">{{ data.card.category }} · </template>{{ data.author }}
               </small>
-              <div class="card-actions nodrag nopan" @dblclick.stop>
+              <div v-if="!arrangementPreview" class="card-actions nodrag nopan" @dblclick.stop>
                 <button
                   class="button quiet edit-card"
                   type="button"
@@ -125,7 +191,35 @@ function finishMove({ node }) {
 
 <style scoped>
 .card-canvas { min-width: 0; min-height: 0; }
-.travel-card { width: 220px; }
+.travel-card { width: var(--travel-card-width); }
+.travel-card.proposed { outline: 2px dashed #ad6800; outline-offset: -2px; }
+.arrangement-previous {
+  width: var(--travel-card-width);
+  height: 271px;
+  border: 2px dashed #9c8d85;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 25%);
+  pointer-events: none;
+}
+.arrangement-group {
+  position: relative;
+  border: 1px dashed #ad6800;
+  border-radius: 20px;
+  background: #fff4cf99;
+  pointer-events: none;
+}
+.arrangement-group span {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #ffcb59;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.arrangement-group.unclassified { border-color: #94857d; background: #e8dcd466; }
+.arrangement-group.unclassified span { background: var(--line); }
 .travel-card.editing { outline: 2px solid var(--basalt); outline-offset: 3px; }
 .travel-card:hover h2 { text-decoration: none; }
 .card-photo { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--sky); }
