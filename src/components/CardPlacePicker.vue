@@ -1,6 +1,6 @@
 <script setup>
 // 카드에 연결할 장소를 검색하고 선택하거나 해제합니다.
-import { nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { requestPlaces } from '../api/places'
 
 defineProps({
@@ -15,6 +15,15 @@ const status = ref('idle')
 const retries = ref(0)
 const searchInput = useTemplateRef('searchInput')
 const clearButton = useTemplateRef('clearButton')
+
+// 일정 계산의 기본 시간을 서버 값으로 표시합니다.
+const fallbackHours = computed(() => {
+  const hours = selected.value?.openingHours
+  if (!hours?.unverified) return ''
+  const start = hours.defaultStart.slice(0, 5)
+  const end = hours.defaultEnd.slice(0, 5)
+  return `${start}–${end}`
+})
 
 // 검색어가 바뀌거나 패널을 닫으면 이전 검색과 입력 대기 시간을 취소합니다.
 watch([() => keyword.value.trim(), retries], ([query], _previous, onCleanup) => {
@@ -62,6 +71,9 @@ async function selectPlace(place) {
         <span class="visually-hidden">선택한 장소</span>
         <strong>{{ selected.name }}</strong>
         <span v-if="selected.address" class="help">{{ selected.address }}</span>
+        <span v-if="fallbackHours" class="help" role="status">
+          운영시간 미확인 · 일정 계산 시 <span class="hours-range">{{ fallbackHours }}</span> 적용
+        </span>
       </div>
       <button
         ref="clearButton"
@@ -119,6 +131,7 @@ async function selectPlace(place) {
 }
 .place-details { display: grid; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .place-details .help { margin: 0; }
+.hours-range { white-space: nowrap; }
 .clear-place { flex: none; }
 .clear-place, .search-error .button { padding-inline: 4px; font-size: 12px; text-decoration: underline; }
 .search-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
