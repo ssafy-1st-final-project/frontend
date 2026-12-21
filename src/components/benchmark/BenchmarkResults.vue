@@ -21,8 +21,16 @@ const BASELINE = { G1: 'G0', A4: 'A1', A2: 'A4' }
 const position = ref('')
 const errorsOnly = ref(false)
 const scenario = ref('')
-const finished = computed(() => props.run.items.filter(item => !isRunning(item)).length)
-const completed = computed(() => props.run.items.filter(item => item.status === 'COMPLETED').length)
+const counts = computed(() => {
+  const values = { COMPLETED: 0, FAILED: 0, UNCERTAIN: 0, STOPPED: 0, RUNNING: 0, PENDING: 0, skipped: 0 }
+  for (const item of props.run.items) {
+    if (isSkipped(item)) values.skipped++
+    else values[item.status]++
+  }
+  return values
+})
+const executed = computed(() => props.run.items.length - counts.value.skipped - counts.value.PENDING)
+const transferFailures = computed(() => props.run.items.filter(item => item.scoreStatus === 'FAILED').length)
 const issues = computed(() => props.run.items.filter(item =>
   (!isRunning(item) && item.status !== 'COMPLETED') || item.scoreStatus === 'FAILED'))
 const runs = computed(() => [props.run, props.comparison].filter(Boolean))
@@ -53,6 +61,11 @@ const differences = computed(() => sections.value.flatMap(section => section.row
     }]
   }))))
 
+// 실행을 시작한 행은 추적 ID가 있습니다. 시작 전 중단한 행과 실행 도중 중단된 행을 구분합니다.
+function isSkipped(item) {
+  return item.status === 'STOPPED' && !item.traceId
+}
+
 function headline(item) {
   const m = item.metrics
   if (item.reason) return reasonText(item.reason)
@@ -73,14 +86,23 @@ function headline(item) {
       <span>{{ run.provider }} · 예상 {{ amount(run.estimatedCost, run.unit) }} · 장부 {{ amount(run.cost, run.unit) }}</span>
     </div>
     <div class="progress" role="status">
-      <progress :value="finished" :max="run.items.length" aria-label="처리 진행률"></progress>
-      <b>{{ finished }}/{{ run.items.length }} 처리 · 성공 {{ completed }}건</b>
-      <span v-if="issues.length" class="form-error">확인 필요 {{ issues.length }}건</span>
+      <progress :value="executed" :max="run.items.length" aria-label="실행을 시작한 조합"></progress>
+      <div class="counts">
+        <b>{{ executed }}/{{ run.items.length }} 실행</b>
+        <span>완료 {{ counts.COMPLETED }}</span>
+        <span v-if="counts.RUNNING">진행 중 {{ counts.RUNNING }}</span>
+        <span v-if="counts.PENDING">대기 {{ counts.PENDING }}</span>
+        <span v-if="counts.FAILED" class="form-error">실패 {{ counts.FAILED }}</span>
+        <span v-if="counts.UNCERTAIN" class="form-error">과금 미확인 {{ counts.UNCERTAIN }}</span>
+        <span v-if="counts.STOPPED">중단 {{ counts.STOPPED }}</span>
+        <span v-if="counts.skipped">미실행 {{ counts.skipped }}</span>
+      </div>
     </div>
     <p v-if="run.reason" class="form-error">{{ reasonText(run.reason) }}</p>
-    <p v-if="run.items.some(item => item.status === 'UNCERTAIN')" class="form-error">
+    <p v-if="counts.UNCERTAIN" class="form-error">
       사용량이 확인되지 않아 예약액을 유지합니다. 과금 내역을 확인하세요.
     </p>
+    <p v-if="transferFailures" class="form-error">점수 전송 실패 {{ transferFailures }}건 · 저장된 결과와 CSV를 확인하세요.</p>
     <p v-if="run.mode !== 'LIVE'" class="help">{{ MODES[run.mode] }} 결과는 실모델 성능 집계에서 제외됩니다.</p>
     <p v-if="comparison">비교 실행 {{ comparison.runId }} · {{ MODES[comparison.mode] }} · {{ comparison.provider }}</p>
 
@@ -127,7 +149,7 @@ function headline(item) {
 
     <div class="bar">
       <h3>조합별 결과</h3>
-      <label><input v-model="errorsOnly" type="checkbox"> 실패·중단·전송 오류</label>
+      <label><input v-model="errorsOnly" type="checkbox"> 확인 필요 {{ issues.length }}건만 보기</label>
       <select v-model="scenario" aria-label="결과 시나리오">
         <option value="">전체 시나리오</option>
         <option v-for="id in scenarios" :key="id">{{ id }}</option>
@@ -150,9 +172,10 @@ function headline(item) {
           <tr v-for="item in items" :key="[item.scenarioId, item.method, item.repeat].join('-')">
             <th scope="row">{{ item.scenarioId }} / {{ item.repeat }}</th>
             <td>{{ item.method }}</td>
-            <td :class="{ 'form-error': item.reason }">{{ STATUS[item.status] }}</td>
+            <td :class="{ 'form-error': item.reason }">{{ isSkipped(item) ? '미실행' : STATUS[item.status] }}</td>
             <td>
-              <details v-if="!isRunning(item)">
+              <span v-if="isSkipped(item)">평가 중단으로 건너뜀</span>
+              <details v-else-if="!isRunning(item)">
                 <summary>{{ headline(item) }}</summary>
                 <p>{{ METHODS[item.method] }} · {{ item.model }}</p>
                 <p v-if="item.metrics.plan_ms != null">
@@ -167,7 +190,7 @@ function headline(item) {
               <span v-else>—</span>
             </td>
             <td>{{ isRunning(item) || (item.status === 'STOPPED' && !item.latencyMs) ? '—' : duration(item.latencyMs) }}</td>
-            <td>{{ isRunning(item) ? '—' : amount(item.cost, run.unit) }}</td>
+            <td>{{ isRunning(item) || isSkipped(item) ? '—' : amount(item.cost, run.unit) }}</td>
             <td>
               <a v-if="traceLink(item.traceUrl)" :href="traceLink(item.traceUrl)" target="_blank" rel="noopener noreferrer">
                 Langfuse
@@ -191,7 +214,9 @@ h3 { margin-right: auto; font-size: 16px; }
 header, .meta, .progress, .bar { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .meta { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .progress { font-size: 13px; }
-progress { flex: 1; height: 10px; accent-color: var(--basalt); }
+progress { flex: 1 1 120px; min-width: 100px; height: 10px; accent-color: var(--basalt); }
+.counts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; white-space: nowrap; }
+.counts span::before { content: '·'; margin-right: 8px; color: var(--muted); }
 .bar { margin-top: 8px; }
 label { display: flex; align-items: center; font-size: 13px; }
 input { accent-color: var(--basalt); }

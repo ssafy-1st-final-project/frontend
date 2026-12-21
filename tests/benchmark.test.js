@@ -47,7 +47,8 @@ test('결과와 비교 실행을 나눠 보여주고 전송 실패 후에도 CSV
   const comparison = { ...run, runId: 'previous', mode: 'LIVE' }
   const html = await renderToString(createSSRApp(Results, { run, comparison }))
   assert.match(html, /점수 전송 실패/)
-  assert.match(html, /1\/1 처리 · 성공 1건/)
+  assert.match(html, /1\/1 실행.*완료 1/s)
+  assert.match(html, /점수 전송 실패 1건/)
   assert.match(html, /비교 실행 previous · 실모델/)
   assert.match(html, /차이 확인 안 됨/)
   assert.match(html, /href="\/api\/v1\/benchmarks\/runs\/synthetic\/csv"/)
@@ -56,6 +57,26 @@ test('결과와 비교 실행을 나눠 보여주고 전송 실패 후에도 CSV
   assert.equal(traceLink('https://cloud.langfuse.com.example.org/'), null)
   assert.equal(ratio(null), '—')
   assert.equal(ratio(0), '0%')
+})
+
+test('중단된 18개 조합에서 완료 15건과 실패 1건만 실행으로 센다', async () => {
+  const items = [...Array(15).fill('COMPLETED'), 'FAILED', 'STOPPED', 'STOPPED']
+    .map((status, index) => ({ status, method: 'A1', scenarioId: String(index), repeat: 1, metrics: {} }))
+  const run = { runId: 'synthetic', mode: 'LIVE', status: 'STOPPED', items }
+  const html = await renderToString(createSSRApp(Results, { run }))
+  assert.match(html, /<progress value="16" max="18"/)
+  assert.match(html, /16\/18 실행.*완료 15.*실패 1.*미실행 2/s)
+  assert.equal(html.match(/평가 중단으로 건너뜀/g).length, 2)
+})
+
+test('과금 미확인과 실행 도중 중단을 미실행이나 성공으로 합치지 않는다', async () => {
+  const items = ['UNCERTAIN', 'STOPPED', 'STOPPED'].map((status, index) => ({
+    status, method: 'A4', scenarioId: String(index), repeat: 1, metrics: {}, traceId: index < 2 ? 'example' : null,
+  }))
+  const run = { runId: 'synthetic', mode: 'LIVE', status: 'STOPPED', items }
+  const html = await renderToString(createSSRApp(Results, { run }))
+  assert.match(html, /2\/3 실행.*완료 0.*과금 미확인 1.*중단 1.*미실행 1/s)
+  assert.match(html, /예약액을 유지합니다/)
 })
 
 test('목록·상세 조회는 GET만 사용하며 실행 시에만 CSRF를 발급받아 요청 ID를 전달한다', async t => {
