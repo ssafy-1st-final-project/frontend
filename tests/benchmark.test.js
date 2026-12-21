@@ -12,7 +12,7 @@ const catalog = {
   provider: 'GMS', model: 'test', remaining: 200, unit: 'CREDITS', liveEnabled: true,
   estimates: { G0: 0, G1: 10.5, A0: 0, A1: 57, A4: 58.5, A2: 0, INTERPRET: 22.5 },
 }
-const vite = await createServer({ server: { middlewareMode: true, hmr: false } })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false } })
 after(() => vite.close())
 const { default: Setup } = await vite.ssrLoadModule('/src/components/benchmark/BenchmarkSetup.vue')
 const { default: Results } = await vite.ssrLoadModule('/src/components/benchmark/BenchmarkResults.vue')
