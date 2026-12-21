@@ -44,6 +44,7 @@ const cardNotice = ref('')
 const isArrangementOpen = ref(false)
 const arrangementAxis = ref('REGION')
 const arrangementPreview = shallowRef(null)
+let previousArrangement = null
 const arrangementPending = ref('')
 const arrangementError = ref('')
 const arrangementNotice = ref('')
@@ -389,6 +390,7 @@ async function refreshArrangementBoard(currentBoard) {
 function resetArrangement() {
   isArrangementOpen.value = false
   arrangementPreview.value = null
+  previousArrangement = null
   arrangementPending.value = ''
   arrangementError.value = ''
 }
@@ -407,19 +409,24 @@ function openArrangement() {
   void selectArrangementAxis('REGION')
 }
 
-async function selectArrangementAxis(axis) {
+async function selectArrangementAxis(axis, retry = false) {
   const currentBoard = board.value
-  if (!currentBoard || arrangementPending.value || arrangementPreview.value?.axis === axis) return
-  // 두 축을 함께 분류한 직전 AI 결과만 넘기고, 협업 중 변경 여부는 서버가 검증합니다.
-  const previous = arrangementPreview.value
-  const sourceId = previous?.mode === 'AI' ? previous.arrangementId : undefined
+  if (!currentBoard || arrangementPending.value || (!retry && arrangementPreview.value?.axis === axis)) return
+  // 통신 오류를 다시 시도할 때도 직전 분류를 유지합니다. AI 재시도만 새 분류를 요청합니다.
+  if (retry) previousArrangement = null
   arrangementAxis.value = axis
-  arrangementPending.value = 'preview'
   arrangementError.value = ''
+  if (previousArrangement?.axis === axis) {
+    arrangementPreview.value = previousArrangement
+    return
+  }
+  arrangementPending.value = 'preview'
   arrangementPreview.value = null
   try {
-    const preview = await previewArrangement(currentBoard.boardId, axis, sourceId)
-    if (board.value === currentBoard) arrangementPreview.value = preview
+    const preview = await previewArrangement(currentBoard.boardId, axis, previousArrangement?.arrangementId)
+    if (board.value !== currentBoard) return
+    previousArrangement = preview
+    arrangementPreview.value = preview
   } catch (error) {
     if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
     arrangementError.value = requestMessage(error)
@@ -868,6 +875,7 @@ onBeforeUnmount(() => {
         :pending="arrangementPending"
         :error="arrangementError"
         @choose-axis="selectArrangementAxis"
+        @retry="selectArrangementAxis(arrangementAxis, true)"
         @apply="submitArrangement"
         @close="closeArrangement"
       />
