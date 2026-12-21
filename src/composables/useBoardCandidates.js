@@ -1,26 +1,50 @@
-// 보드의 후보 선택과 위치 수정, 후보 묶음 저장을 관리합니다.
+// 보드의 후보 선택, 조건 분석·수정과 일정 계산 상태를 관리합니다.
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ApiError, requestMessage } from '../api'
 import { updateBoardCard } from '../api/boards'
-import { createCandidateSet } from '../api/candidates'
+import {
+  calculateItinerary, createCandidateSet, interpretConditions, setCandidateCondition, updateCondition, updateRequiredVisit,
+} from '../api/candidates'
 
 export function useBoardCandidates(board, { applySavedCard, redirectForBoardAccess, refreshCard, synchronizeBoard }) {
   const isOpen = ref(false)
   const selectedIds = shallowRef(new Set())
   const editLocation = shallowRef(null)
   const savedSet = shallowRef(null)
+  const interpretation = shallowRef(null)
+  const itinerary = shallowRef(null)
   const pending = ref('')
   const error = ref('')
+  const reviewPending = ref(false)
+  const reviewError = ref('')
+  let reviewRun = 0
   const eligible = computed(() => board.value?.cards.filter(card => card.category !== '숙소') ?? [])
   const selectedCards = computed(() => eligible.value.filter(card => selectedIds.value.has(card.cardId)))
+  // 좌표 이동은 조건 해석에 영향을 주지 않습니다.
+  const planningInput = computed(() => JSON.stringify(selectedCards.value.map(card => [
+    card.cardId, card.category, card.nameDesc, card.placeId,
+  ])))
+  const canReview = computed(() => isOpen.value && selectedCards.value.length > 0
+    && !editLocation.value && !pending.value && !interpretation.value && !reviewPending.value)
+  const canCalculate = computed(() => isOpen.value && Boolean(interpretation.value)
+    && !editLocation.value && !pending.value && !reviewPending.value)
+
+  function invalidateReview() {
+    interpretation.value = null
+    itinerary.value = null
+    reviewError.value = ''
+  }
 
   function close() {
+    reviewRun += 1
     isOpen.value = false
     selectedIds.value = new Set()
     editLocation.value = null
     savedSet.value = null
+    invalidateReview()
     pending.value = ''
     error.value = ''
+    reviewPending.value = false
   }
 
   function open() {
@@ -34,7 +58,7 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
 
   function updateSelection(ids) {
     selectedIds.value = ids
-    savedSet.value = null
+    invalidateReview()
     if (editLocation.value && !ids.has(editLocation.value.cardId)) cancelLocation()
   }
 
@@ -86,30 +110,112 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
     }
   }
 
-  // 위치가 없는 카드도 포함하며, 저장 응답이 돌아오는 동안 후보가 바뀌면 다시 확인을 받습니다.
-  async function save() {
+  // 같은 후보 묶음은 재사용하고, 이전 보드나 선택으로 받은 해석 결과는 버립니다.
+  async function review() {
+    if (!canReview.value) return
     const currentBoard = board.value
-    const ids = selectedCards.value.map(card => card.cardId)
-    if (!currentBoard || !ids.length || pending.value || editLocation.value || savedSet.value) return
-    pending.value = 'set'
+    const selection = selectedIds.value
+    const cardIds = selectedCards.value.map(card => card.cardId)
+    const input = planningInput.value
+    const run = ++reviewRun
+    const isCurrent = () => run === reviewRun && board.value === currentBoard
+      && selectedIds.value === selection && planningInput.value === input
+    reviewPending.value = true
+    reviewError.value = ''
     error.value = ''
     try {
-      const result = await createCandidateSet(currentBoard.boardId, ids)
-      if (board.value !== currentBoard) return
-      if (result.cardIds.length === selectedCards.value.length && result.cardIds.every(id => selectedIds.value.has(id))) {
-        savedSet.value = result
-      } else {
-        error.value = '저장하는 동안 후보가 바뀌었어요. 목록을 확인하고 다시 저장해 주세요.'
+      let set = savedSet.value
+      if (set?.cardIds.length !== cardIds.length || !set.cardIds.every(id => selection.has(id))) {
+        set = await createCandidateSet(currentBoard.boardId, cardIds)
+        if (!isCurrent()) return
+        savedSet.value = set
       }
+      const result = await interpretConditions(set.candidateSetId)
+      if (isCurrent()) interpretation.value = result
     } catch (cause) {
-      if (board.value !== currentBoard || await redirectForBoardAccess(cause)) return
-      error.value = requestMessage(cause)
+      if (!isCurrent() || await redirectForBoardAccess(cause) || !isCurrent()) return
+      reviewError.value = requestMessage(cause)
+      if (cause instanceof ApiError && cause.body.code === 'ERR_NOT_FOUND') savedSet.value = null
       if (cause instanceof ApiError && cause.body.code === 'ERR_INVALID_CANDIDATE') {
         try {
           await synchronizeBoard()
         } catch (refreshError) {
-          if (board.value === currentBoard) error.value = requestMessage(refreshError)
+          if (isCurrent()) reviewError.value = requestMessage(refreshError)
         }
+      }
+    } finally {
+      if (run === reviewRun) reviewPending.value = false
+    }
+  }
+
+  function saveCondition(condition, changes) {
+    return persistCondition(setId => condition.constraintId == null
+      ? setCandidateCondition(setId, condition.cardId, condition.type, changes)
+      : updateCondition(condition.constraintId, changes))
+  }
+
+  function saveRequiredVisit(cardId, enabled) {
+    return persistCondition(setId => updateRequiredVisit(setId, cardId, enabled))
+  }
+
+  // 조건은 서버가 저장한 응답으로만 교체하고, 이전 후보 묶음의 응답은 버립니다.
+  async function persistCondition(save) {
+    const currentBoard = board.value
+    const current = interpretation.value
+    if (!current || pending.value || editLocation.value) return false
+    pending.value = 'condition'
+    error.value = ''
+    try {
+      const saved = await save(current.candidateSetId)
+      if (current !== interpretation.value || board.value !== currentBoard) return false
+      let constraints = current.constraints.map(condition => condition.constraintId === saved.constraintId ? saved : condition)
+      if (saved.type === 'MUST_VISIT') {
+        constraints = [...constraints.filter(condition => condition.type !== saved.type || condition.cardId !== saved.cardId), saved]
+      } else if (!constraints.includes(saved)) {
+        constraints = [...constraints, saved]
+      }
+      interpretation.value = { ...current, constraints }
+      itinerary.value = null
+      return true
+    } catch (cause) {
+      if (board.value !== currentBoard || await redirectForBoardAccess(cause)) return false
+      if (cause instanceof ApiError && ['ERR_CANDIDATE_SET_STALE', 'ERR_NOT_FOUND'].includes(cause.body.code)) {
+        invalidateReview()
+        error.value = '후보 조건이 바뀌었어요. AI 조건을 다시 분석해 주세요.'
+        if (cause.body.code === 'ERR_NOT_FOUND') savedSet.value = null
+      } else {
+        error.value = requestMessage(cause)
+      }
+      return false
+    } finally {
+      if (board.value === currentBoard) pending.value = ''
+    }
+  }
+
+  // 확인한 조건을 사용해 새 초안을 계산하고, 후보가 바뀐 동안 도착한 결과는 버립니다.
+  async function calculate() {
+    if (!canCalculate.value) return
+    const currentBoard = board.value
+    const input = planningInput.value
+    const current = interpretation.value
+    const isCurrent = () => board.value === currentBoard && interpretation.value === current
+      && planningInput.value === input
+    pending.value = 'calculate'
+    error.value = ''
+    try {
+      const result = await calculateItinerary(current.candidateSetId)
+      if (isCurrent()) itinerary.value = result
+    } catch (cause) {
+      if (!isCurrent() || await redirectForBoardAccess(cause) || !isCurrent()) return
+      const code = cause instanceof ApiError ? cause.body.code : null
+      if (['ERR_CANDIDATE_SET_STALE', 'ERR_ITINERARY_STALE', 'ERR_NOT_FOUND'].includes(code)) {
+        invalidateReview()
+        if (code === 'ERR_NOT_FOUND') savedSet.value = null
+        error.value = '일정에 사용할 정보가 바뀌었어요. AI 조건을 다시 분석해 주세요.'
+      } else if (code === 'ERR_ROUTING_UNAVAILABLE') {
+        error.value = '장소 간 이동시간을 가져오지 못해 일정을 계산하지 못했어요.'
+      } else {
+        error.value = requestMessage(cause)
       }
     } finally {
       if (board.value === currentBoard) pending.value = ''
@@ -122,8 +228,10 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
     const ids = new Set(cards.filter(card => selectedIds.value.has(card.cardId)).map(card => card.cardId))
     if (ids.size !== selectedIds.value.size) updateSelection(ids)
   })
+  watch(planningInput, invalidateReview)
   watch(board, close)
 
-  return { isOpen, selectedIds, selectedCards, editLocation, savedSet, pending, error,
-    open, close, toggle, startLocation, cancelLocation, saveLocation, save }
+  return { isOpen, selectedIds, selectedCards, editLocation, interpretation, itinerary, pending, error,
+    isReviewing: reviewPending, canReview, canCalculate, reviewError,
+    open, close, toggle, startLocation, cancelLocation, saveLocation, review, calculate, saveCondition, saveRequiredVisit }
 }
