@@ -401,12 +401,15 @@ function openArrangement() {
 async function selectArrangementAxis(axis) {
   const currentBoard = board.value
   if (!currentBoard || arrangementPending.value || arrangementPreview.value?.axis === axis) return
+  // 두 축을 함께 분류한 직전 AI 결과만 넘기고, 협업 중 변경 여부는 서버가 검증합니다.
+  const previous = arrangementPreview.value
+  const sourceId = previous?.mode === 'AI' ? previous.arrangementId : undefined
   arrangementAxis.value = axis
   arrangementPending.value = 'preview'
   arrangementError.value = ''
   arrangementPreview.value = null
   try {
-    const preview = await previewArrangement(currentBoard.boardId, axis)
+    const preview = await previewArrangement(currentBoard.boardId, axis, sourceId)
     if (board.value === currentBoard) arrangementPreview.value = preview
   } catch (error) {
     if (board.value !== currentBoard || await redirectForBoardAccess(error)) return
