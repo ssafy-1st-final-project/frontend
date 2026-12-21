@@ -1,15 +1,17 @@
 <script setup>
 // 카드에 연결할 장소를 검색하고 선택하거나 해제합니다.
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { requestPlaces } from '../api/places'
 
-defineProps({
+const props = defineProps({
   disabled: { type: Boolean, default: false },
   selectionError: { type: String, default: '' },
+  initialKeyword: { type: String, default: '' },
+  focusOnMount: { type: Boolean, default: false },
 })
 
 const selected = defineModel({ type: Object, default: null })
-const keyword = ref('')
+const keyword = ref(props.initialKeyword)
 const places = ref([])
 const status = ref('idle')
 const retries = ref(0)
@@ -39,7 +41,7 @@ watch([() => keyword.value.trim(), retries], ([query], _previous, onCleanup) => 
     clearTimeout(timer)
     controller.abort()
   })
-})
+}, { immediate: true })
 
 // 현재 검색어의 결과만 표시하고 실패하면 같은 검색어로 다시 시도할 수 있게 합니다.
 async function loadPlaces(query, signal) {
@@ -61,6 +63,10 @@ async function selectPlace(place) {
   const nextControl = place ? clearButton : searchInput
   nextControl.value?.focus()
 }
+
+onMounted(() => {
+  if (props.focusOnMount) searchInput.value?.focus()
+})
 </script>
 
 <template>
