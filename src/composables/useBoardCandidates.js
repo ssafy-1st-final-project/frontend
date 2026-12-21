@@ -6,6 +6,12 @@ import {
   calculateItinerary, createCandidateSet, interpretConditions, setCandidateCondition, updateCondition, updateRequiredVisit,
 } from '../api/candidates'
 
+// 후보 순서나 캔버스 이동으로 바뀌는 버전은 해석·계산 입력에 포함하지 않습니다.
+function planningKey(cards) {
+  return JSON.stringify(cards.map(card => [card.cardId, card.category, card.nameDesc, card.placeId])
+    .sort(([a], [b]) => a - b))
+}
+
 export function useBoardCandidates(board, { applySavedCard, redirectForBoardAccess, refreshCard, synchronizeBoard }) {
   const isOpen = ref(false)
   const selectedIds = shallowRef(new Set())
@@ -20,10 +26,7 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
   let reviewRun = 0
   const eligible = computed(() => board.value?.cards.filter(card => card.category !== '숙소') ?? [])
   const selectedCards = computed(() => eligible.value.filter(card => selectedIds.value.has(card.cardId)))
-  // 좌표 이동은 조건 해석에 영향을 주지 않습니다.
-  const planningInput = computed(() => JSON.stringify(selectedCards.value.map(card => [
-    card.cardId, card.category, card.nameDesc, card.placeId,
-  ])))
+  const planningInput = computed(() => planningKey(selectedCards.value))
   const canReview = computed(() => isOpen.value && selectedCards.value.length > 0
     && !editLocation.value && !pending.value && !interpretation.value && !reviewPending.value)
   const canCalculate = computed(() => isOpen.value && Boolean(interpretation.value)
@@ -130,9 +133,15 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
     error.value = ''
     try {
       let set = savedSet.value
-      if (set?.cardIds.length !== cardIds.length || !set.cardIds.every(id => selection.has(id))) {
+      if (!set || planningKey(set.candidates) !== input) {
         set = await createCandidateSet(currentBoard.boardId, cardIds)
         if (!isCurrent()) return
+        // 실시간 이벤트가 늦게 도착해도 화면과 다른 스냅샷으로 유료 분석을 시작하지 않습니다.
+        if (planningKey(set.candidates) !== input) {
+          await synchronizeBoard()
+          if (run === reviewRun) reviewError.value = '카드가 변경됐어요. 최신 후보를 확인하고 다시 분석해 주세요.'
+          return
+        }
         savedSet.value = set
       }
       const result = await interpretConditions(set.candidateSetId)
