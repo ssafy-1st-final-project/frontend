@@ -4,7 +4,7 @@ import { after, test } from 'node:test'
 import { createServer } from 'vite'
 import { nextTick, ref } from 'vue'
 
-const vite = await createServer({ server: { middlewareMode: true, hmr: false } })
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false } })
 after(() => vite.close())
 const { useBoardCandidates } = await vite.ssrLoadModule('/src/composables/useBoardCandidates.js')
 
