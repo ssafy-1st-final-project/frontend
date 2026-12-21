@@ -79,9 +79,14 @@ const {
   selectedIds: candidateIds,
   selectedCards: candidateCards,
   editLocation: candidateLocation,
-  savedSet: savedCandidateSet,
+  interpretation: candidateInterpretation,
+  itinerary: candidateItinerary,
   pending: candidatePending,
   error: candidateError,
+  isReviewing: isReviewingCandidates,
+  canReview: canReviewCandidates,
+  canCalculate: canCalculateItinerary,
+  reviewError: candidateReviewError,
   ...candidateActions
 } = useBoardCandidates(board, {
   applySavedCard,
@@ -849,13 +854,23 @@ onBeforeUnmount(() => {
         v-if="isCandidatesOpen"
         :cards="candidateCards"
         :edit-location="candidateLocation"
-        :saved-set="savedCandidateSet"
+        :interpretation="candidateInterpretation"
+        :itinerary="candidateItinerary"
+        :trip-start="board.startDate"
+        :trip-end="board.endDate"
         :pending="candidatePending"
         :error="candidateError"
+        :is-reviewing="isReviewingCandidates"
+        :can-review="canReviewCandidates"
+        :can-calculate="canCalculateItinerary"
+        :review-error="candidateReviewError"
         @edit-location="candidateActions.startLocation"
         @save-location="candidateActions.saveLocation"
         @cancel-location="candidateActions.cancelLocation"
-        @save="candidateActions.save"
+        @review="candidateActions.review"
+        @save-condition="candidateActions.saveCondition"
+        @save-required-visit="candidateActions.saveRequiredVisit"
+        @calculate="candidateActions.calculate"
         @close="closeCandidates"
       />
       <BoardCardForm
