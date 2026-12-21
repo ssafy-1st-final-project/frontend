@@ -1,43 +1,70 @@
 <script setup>
-// S04에서 계산을 마친 일정 초안의 날짜별 방문과 제외 사유를 보여 줍니다.
-defineProps({
+// 초안과 확정본의 저장 당시 카드 정보, 날짜별 동선과 제외 사유를 보여 줍니다.
+import { computed } from 'vue'
+
+const props = defineProps({
   itinerary: { type: Object, required: true },
 })
+
+const visitCount = computed(() => props.itinerary.days.reduce((total, day) => total + day.stops.length, 0))
+const totalTravel = computed(() => {
+  const minutes = props.itinerary.days.reduce((total, day) => {
+    const outbound = day.stops.reduce((sum, stop) => sum + stop.travelMin, 0)
+    return total + outbound + day.returnTravelMin
+  }, 0)
+  if (minutes < 60) return `${minutes}분`
+  const hours = Math.floor(minutes / 60)
+  return minutes % 60 ? `${hours}시간 ${minutes % 60}분` : `${hours}시간`
+})
+
+function cardInfo({ category, placeName, displayName }) {
+  return placeName && placeName !== displayName ? `${category} · ${placeName}` : category
+}
 </script>
 
 <template>
-  <section class="itinerary-result" aria-labelledby="candidate-itinerary-title">
-    <h3 id="candidate-itinerary-title">일정 초안</h3>
+  <div class="itinerary-result">
+    <dl>
+      <div><dt>방문</dt><dd>{{ visitCount }}곳</dd></div>
+      <div><dt>제외</dt><dd>{{ itinerary.exclusions.length }}곳</dd></div>
+      <div><dt>이동 합계</dt><dd>{{ totalTravel }}</dd></div>
+    </dl>
     <p v-if="itinerary.approximateTravel" class="help">근사 이동시간을 사용했어요.</p>
     <section v-for="day in itinerary.days" :key="day.dayNo">
-      <h4>{{ day.dayNo }}일차 · {{ day.date }}</h4>
+      <h3>{{ day.dayNo }}일차 · {{ day.date }}</h3>
       <ol v-if="day.stops.length">
         <li v-for="stop in day.stops" :key="stop.cardId">
-          <strong>{{ stop.cardSnapshot.displayName }}</strong>
           <span class="help">{{ stop.arriveAt }}–{{ stop.departAt }} · 이동 {{ stop.travelMin }}분</span>
+          <strong>{{ stop.cardSnapshot.displayName }}</strong>
+          <span class="help">{{ cardInfo(stop.cardSnapshot) }}</span>
+          <span v-if="itinerary.unverifiedHoursCardIds.includes(stop.cardId)" class="help">운영시간 확인 필요</span>
         </li>
       </ol>
       <p v-else class="help">방문 일정이 없어요.</p>
       <p v-if="day.returnTravelMin" class="help">복귀 이동 {{ day.returnTravelMin }}분</p>
     </section>
     <section v-if="itinerary.exclusions.length">
-      <h4>일정에서 빠진 후보</h4>
+      <h3>일정에서 빠진 후보</h3>
       <ul>
         <li v-for="item in itinerary.exclusions" :key="item.cardId">
           <strong>{{ item.cardSnapshot.displayName }}</strong>
+          <span class="help">{{ cardInfo(item.cardSnapshot) }}</span>
           <span class="help">{{ item.text }}</span>
         </li>
       </ul>
     </section>
-  </section>
+  </div>
 </template>
 
 <style scoped>
-.itinerary-result { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
-h3, h4, p { margin: 0; }
-h3 { font-size: 16px; }
-h4 { font-size: 14px; }
-ol, ul { margin: 4px 0; padding-inline-start: 20px; }
-li { margin-block: 4px; overflow-wrap: anywhere; }
-li span { display: block; }
+.itinerary-result { display: grid; gap: 14px; overflow-wrap: anywhere; }
+h3, p, dl, dd, ol, ul { margin: 0; }
+h3 { font-size: 14px; }
+dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px; background: var(--sky); border-radius: 12px; }
+dt { font-size: 12px; color: var(--muted); }
+dd { font-size: 16px; font-weight: 700; }
+section { display: grid; gap: 6px; }
+ol, ul { display: grid; gap: 10px; padding: 0; list-style: none; }
+li { display: grid; gap: 2px; font-size: 14px; border-left: 2px solid var(--line); padding-left: 10px; }
+li strong { white-space: pre-wrap; }
 </style>

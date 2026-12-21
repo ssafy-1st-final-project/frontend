@@ -8,6 +8,7 @@ import { createBoardCard, deleteBoardCard, requestBoard, updateBoardCard, upload
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardArrangementPanel from '../components/BoardArrangementPanel.vue'
 import BoardCandidatesPanel from '../components/BoardCandidatesPanel.vue'
+import BoardItinerariesPanel from '../components/BoardItinerariesPanel.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BoardInviteShare from '../components/BoardInviteShare.vue'
 import BrandMark from '../components/BrandMark.vue'
@@ -48,6 +49,8 @@ const arrangementError = ref('')
 const arrangementNotice = ref('')
 const arrangeButton = useTemplateRef('arrangeButton')
 const candidateButton = useTemplateRef('candidateButton')
+const historyButton = useTemplateRef('historyButton')
+const isHistoryOpen = ref(false)
 const deleteDialog = useTemplateRef('deleteDialog')
 const cardToDelete = shallowRef(null)
 const isDeletingCard = ref(false)
@@ -94,6 +97,8 @@ const {
   refreshCard,
   synchronizeBoard,
 })
+const isItineraryOpen = computed(() => isHistoryOpen.value || Boolean(candidateItinerary.value))
+const isPlanningOpen = computed(() => isCandidatesOpen.value || isHistoryOpen.value)
 const canOpenCandidates = computed(
   () =>
     !isArrangementOpen.value &&
@@ -114,15 +119,19 @@ function openCandidates() {
   if (canOpenCandidates.value) candidateActions.open()
 }
 
-async function closeCandidates() {
+// 이력은 현재 카드가 전부 삭제된 보드에서도 열 수 있습니다.
+async function closePlanning() {
+  const fromHistory = isHistoryOpen.value
+  isHistoryOpen.value = false
   candidateActions.close()
   await nextTick()
-  candidateButton.value?.focus()
+  const trigger = fromHistory ? historyButton.value : candidateButton.value ?? historyButton.value
+  trigger?.focus()
 }
 
 // 카드 입력을 열고 이전 입력에서 표시한 안내를 비웁니다.
 function openCardForm(origin = 'card') {
-  if (isCandidatesOpen.value) return
+  if (isPlanningOpen.value) return
   cardFieldErrors.value = {}
   cardSaveError.value = ''
   cardNotice.value = ''
@@ -134,7 +143,7 @@ function openCardForm(origin = 'card') {
 }
 
 function editCard(card, trigger) {
-  if (isCardFormOpen.value || isSavingCard.value || isArrangementOpen.value || isCandidatesOpen.value) return
+  if (isCardFormOpen.value || isSavingCard.value || isArrangementOpen.value || isPlanningOpen.value) return
   editingCard.value = card
   editTrigger = trigger
   openCardForm('edit')
@@ -213,7 +222,7 @@ function clearCardError(field) {
 
 // 파일이나 클립보드 이미지 한 장을 확인한 뒤 카드 입력에 미리보기를 띄웁니다.
 function previewCardImage(file) {
-  if (!board.value || isSavingCard.value || cardToDelete.value || isCandidatesOpen.value) return
+  if (!board.value || isSavingCard.value || cardToDelete.value || isPlanningOpen.value) return
   if (file.size === 0) {
     imageError.value = '빈 파일은 올릴 수 없어요. 다른 이미지를 선택해 주세요.'
     return
@@ -245,7 +254,7 @@ function selectCardImage(event) {
 // 메모 등 텍스트 입력에서의 붙여넣기는 브라우저 기본 동작을 따릅니다.
 function pasteCardImage(event) {
   if (!board.value || isSavingCard.value || isArrangementOpen.value
-    || isCandidatesOpen.value || event.defaultPrevented) return
+    || isPlanningOpen.value || event.defaultPrevented) return
   const target = event.target
   if (target instanceof HTMLElement
     && (target.isContentEditable || target.matches('textarea, input:not([type="radio"])'))) return
@@ -265,7 +274,7 @@ function allowCardImageDrop(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  transfer.dropEffect = board.value && !isSavingCard.value && !isArrangementOpen.value && !isCandidatesOpen.value
+  transfer.dropEffect = board.value && !isSavingCard.value && !isArrangementOpen.value && !isPlanningOpen.value
     ? 'copy' : 'none'
 }
 
@@ -273,7 +282,7 @@ function dropCardImage(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  if (!board.value || isSavingCard.value || isArrangementOpen.value || isCandidatesOpen.value) return
+  if (!board.value || isSavingCard.value || isArrangementOpen.value || isPlanningOpen.value) return
 
   const { files } = transfer
   if (files.length > 1) {
@@ -392,7 +401,7 @@ async function closeArrangement() {
 
 // 기본 권역 미리보기를 연 뒤 같은 패널에서 테마 기준으로도 요청할 수 있습니다.
 function openArrangement() {
-  if (isArrangementOpen.value || isCardFormOpen.value || isSavingCard.value || isCandidatesOpen.value) return
+  if (isArrangementOpen.value || isCardFormOpen.value || isSavingCard.value || isPlanningOpen.value) return
   isArrangementOpen.value = true
   arrangementNotice.value = ''
   void selectArrangementAxis('REGION')
@@ -670,6 +679,7 @@ watch([() => props.boardId, retries], async ([boardId], _previous, onCleanup) =>
   cardNotice.value = ''
   resetArrangement()
   arrangementNotice.value = ''
+  isHistoryOpen.value = false
   board.value = null
   status.value = 'loading'
 
@@ -715,13 +725,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div v-if="board" class="workspace-actions">
-        <button v-if="board.cards.length" ref="arrangeButton" class="button workspace-bar arrange-button"
+        <button v-if="board.cards.length && !isItineraryOpen" ref="arrangeButton" class="button workspace-bar arrange-button"
                 type="button" :aria-expanded="isArrangementOpen"
                 :disabled="isCardFormOpen || isSavingCard || isCandidatesOpen"
                 :aria-controls="isArrangementOpen ? 'board-arrangement-panel' : undefined"
                 @click="openArrangement">AI로 정리</button>
         <button
-          v-if="board.cards.length || isCandidatesOpen"
+          v-if="!isItineraryOpen && (board.cards.length || isCandidatesOpen)"
           ref="candidateButton"
           class="button primary workspace-bar candidates-button"
           type="button"
@@ -735,7 +745,15 @@ onBeforeUnmount(() => {
           후보 고르기
         </button>
         <button
-          v-if="board.cards.length && !isCardFormOpen"
+          v-if="!isItineraryOpen"
+          ref="historyButton"
+          class="button workspace-bar"
+          type="button"
+          :disabled="!canOpenCandidates || isCandidatesOpen"
+          @click="isHistoryOpen = true"
+        >확정 이력</button>
+        <button
+          v-if="board.cards.length && !isCardFormOpen && !isItineraryOpen"
           ref="imageButton"
           class="button workspace-bar"
           type="button"
@@ -744,7 +762,7 @@ onBeforeUnmount(() => {
           @click="chooseCardImage"
         >이미지 파일 선택</button>
         <button
-          v-if="board.cards.length"
+          v-if="board.cards.length && !isItineraryOpen"
           ref="addCardButton"
           class="button workspace-bar"
           type="button"
@@ -785,15 +803,15 @@ onBeforeUnmount(() => {
       class="form-error workspace-image-error"
       role="alert"
     >{{ imageError }}</p>
-    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen || isArrangementOpen || isCandidatesOpen }">
+    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen || isArrangementOpen || isPlanningOpen }">
       <BoardCardCanvas
         v-if="board.cards.length"
         :cards="board.cards"
         :member-names="memberNames"
         :editing-id="editingCard?.cardId"
-        :form-open="isCardFormOpen || isArrangementOpen || isCandidatesOpen"
+        :form-open="isCardFormOpen || isArrangementOpen || isPlanningOpen"
         :arrangement-preview="arrangementPreview"
-        :candidate-ids="isCandidatesOpen ? candidateIds : null"
+        :candidate-ids="isCandidatesOpen && !isItineraryOpen ? candidateIds : null"
         :busy="isSavingCard || Boolean(candidatePending)"
         :pending-move="pendingMove"
         :move-error="moveError"
@@ -802,8 +820,8 @@ onBeforeUnmount(() => {
         @delete-card="confirmCardDeletion"
         @toggle-candidate="candidateActions.toggle"
       />
-      <section v-else-if="isCandidatesOpen" class="workspace-state">
-        <p class="help">보드에 선택할 카드가 없어요.</p>
+      <section v-else-if="isPlanningOpen" class="workspace-state">
+        <p class="help">보드에 카드가 없어요.</p>
       </section>
       <section v-else class="workspace-state" :class="{ 'workspace-empty': !isCardFormOpen }">
         <div v-if="!isCardFormOpen" class="empty-card" aria-hidden="true">
@@ -850,12 +868,20 @@ onBeforeUnmount(() => {
         @apply="submitArrangement"
         @close="closeArrangement"
       />
+      <BoardItinerariesPanel
+        v-if="isItineraryOpen"
+        :key="board.boardId"
+        :board-id="board.boardId"
+        :draft="candidateItinerary"
+        @access-error="redirectForBoardAccess"
+        @back="candidateActions.backToConditions"
+        @close="closePlanning"
+      />
       <BoardCandidatesPanel
-        v-if="isCandidatesOpen"
+        v-else-if="isCandidatesOpen"
         :cards="candidateCards"
         :edit-location="candidateLocation"
         :interpretation="candidateInterpretation"
-        :itinerary="candidateItinerary"
         :trip-start="board.startDate"
         :trip-end="board.endDate"
         :pending="candidatePending"
@@ -871,7 +897,7 @@ onBeforeUnmount(() => {
         @save-condition="candidateActions.saveCondition"
         @save-required-visit="candidateActions.saveRequiredVisit"
         @calculate="candidateActions.calculate"
-        @close="closeCandidates"
+        @close="closePlanning"
       />
       <BoardCardForm
         v-if="isCardFormOpen"

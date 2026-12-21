@@ -29,10 +29,14 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
   const canCalculate = computed(() => isOpen.value && Boolean(interpretation.value)
     && !editLocation.value && !pending.value && !reviewPending.value)
 
+  // 협업 중 원본 카드가 바뀌어도 이미 계산한 초안은 그대로 확정할 수 있습니다.
   function invalidateReview() {
     interpretation.value = null
-    itinerary.value = null
     reviewError.value = ''
+  }
+
+  function backToConditions() {
+    itinerary.value = null
   }
 
   function close() {
@@ -41,6 +45,7 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
     selectedIds.value = new Set()
     editLocation.value = null
     savedSet.value = null
+    itinerary.value = null
     invalidateReview()
     pending.value = ''
     error.value = ''
@@ -233,5 +238,6 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
 
   return { isOpen, selectedIds, selectedCards, editLocation, interpretation, itinerary, pending, error,
     isReviewing: reviewPending, canReview, canCalculate, reviewError,
-    open, close, toggle, startLocation, cancelLocation, saveLocation, review, calculate, saveCondition, saveRequiredVisit }
+    open, close, toggle, startLocation, cancelLocation, saveLocation, review, calculate, backToConditions,
+    saveCondition, saveRequiredVisit }
 }

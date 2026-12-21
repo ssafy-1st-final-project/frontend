@@ -3,13 +3,11 @@
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import CardPlacePicker from './CardPlacePicker.vue'
 import CandidateConditionRow from './CandidateConditionRow.vue'
-import CandidateItineraryResult from './CandidateItineraryResult.vue'
 
 const props = defineProps({
   cards: { type: Array, required: true },
   editLocation: { type: Object, default: null },
   interpretation: { type: Object, default: null },
-  itinerary: { type: Object, default: null },
   tripStart: { type: String, required: true },
   tripEnd: { type: String, required: true },
   pending: { type: String, default: '' },
@@ -22,7 +20,6 @@ const props = defineProps({
 const emit = defineEmits(['edit-location', 'save-location', 'cancel-location', 'review', 'save-condition',
   'save-required-visit', 'calculate', 'close'])
 const heading = useTemplateRef('heading')
-const itineraryResult = useTemplateRef('itineraryResult')
 const place = ref(null)
 const editingRow = shallowRef(null)
 const missing = computed(() => props.cards.filter(card => card.placeId == null))
@@ -95,12 +92,6 @@ watch(() => props.interpretation, (current, previous) => {
 })
 
 onMounted(() => heading.value?.focus())
-
-watch(() => props.itinerary, async result => {
-  if (!result) return
-  await nextTick()
-  itineraryResult.value?.focus()
-})
 </script>
 
 <template>
@@ -190,10 +181,6 @@ watch(() => props.itinerary, async result => {
           </ul>
         </li>
       </ul>
-
-      <div v-if="itinerary" ref="itineraryResult" tabindex="-1">
-        <CandidateItineraryResult :itinerary="itinerary" />
-      </div>
     </div>
 
     <footer class="candidate-footer">
