@@ -14,8 +14,9 @@ const props = defineProps({
   pendingMove: { type: Object, default: null },
   moveError: { type: String, default: '' },
   arrangementPreview: { type: Object, default: null },
+  candidateIds: { type: Set, default: null },
 })
-const emit = defineEmits(['edit-card', 'move-card', 'delete-card'])
+const emit = defineEmits(['edit-card', 'move-card', 'delete-card', 'toggle-candidate'])
 
 const { fitView, zoomIn, zoomOut } = setupVueFlow()
 const nodes = ref([])
@@ -141,9 +142,22 @@ function finishMove({ node }) {
       <template #node-travel="{ data }">
         <article
           class="board-tile travel-card"
-          :class="{ editing: data.card.cardId === editingId, proposed: data.proposed }"
-          @dblclick.stop="emit('edit-card', data.card, $event.currentTarget.querySelector('.edit-card'))"
+          :class="{ editing: data.card.cardId === editingId, proposed: data.proposed,
+                    'selected-candidate': candidateIds?.has(data.card.cardId) }"
+          @dblclick.stop="!candidateIds && emit('edit-card', data.card, $event.currentTarget.querySelector('.edit-card'))"
         >
+          <template v-if="candidateIds">
+            <span v-if="data.card.category === '숙소'" class="candidate-unavailable">숙소 · 선택 불가</span>
+            <label v-else class="candidate-checkbox nodrag nopan" @dblclick.stop>
+              <input
+                type="checkbox"
+                :checked="candidateIds.has(data.card.cardId)"
+                :disabled="busy"
+                :aria-label="`${data.card.nameDesc || data.card.category} 후보 선택`"
+                @change="emit('toggle-candidate', data.card.cardId)"
+              >
+            </label>
+          </template>
           <img v-if="data.card.imageUrl" class="card-photo" :src="data.card.imageUrl"
                alt="카드에 첨부한 이미지" draggable="false">
           <div v-else class="card-photo card-photo-placeholder">
@@ -155,7 +169,7 @@ function finishMove({ node }) {
               <small>
                 <template v-if="data.card.nameDesc">{{ data.card.category }} · </template>{{ data.author }}
               </small>
-              <div v-if="!arrangementPreview" class="card-actions nodrag nopan" @dblclick.stop>
+              <div v-if="!arrangementPreview && !candidateIds" class="card-actions nodrag nopan" @dblclick.stop>
                 <button
                   class="button quiet edit-card"
                   type="button"
@@ -190,8 +204,22 @@ function finishMove({ node }) {
 
 <style scoped>
 .card-canvas { min-width: 0; min-height: 0; }
-.travel-card { width: var(--travel-card-width); }
+.travel-card { position: relative; width: var(--travel-card-width); }
 .travel-card.proposed { outline: 2px dashed #ad6800; outline-offset: -2px; }
+.travel-card.selected-candidate { outline: 2px solid var(--basalt); outline-offset: -2px; }
+.candidate-checkbox, .candidate-unavailable {
+  position: absolute;
+  z-index: 1;
+  inset: 8px auto auto 8px;
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+}
+/* 카드 드래그가 잠겨도 후보 체크박스는 클릭할 수 있어야 합니다. */
+.candidate-checkbox { display: grid; width: 36px; height: 36px; place-items: center; pointer-events: auto; cursor: pointer; }
+.candidate-checkbox input { width: 19px; height: 19px; margin: 0; accent-color: var(--basalt); cursor: inherit; }
+.candidate-checkbox:focus-within { outline: 2px solid var(--basalt); outline-offset: 2px; }
+.candidate-unavailable { padding: 4px 8px; color: var(--muted); font-size: 12px; }
 .arrangement-previous {
   width: var(--travel-card-width);
   height: 271px;

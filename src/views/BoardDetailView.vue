@@ -7,10 +7,12 @@ import { applyArrangement, previewArrangement } from '../api/arrangements'
 import { createBoardCard, deleteBoardCard, requestBoard, updateBoardCard, uploadBoardImage } from '../api/boards'
 import BoardCardCanvas from '../components/BoardCardCanvas.vue'
 import BoardArrangementPanel from '../components/BoardArrangementPanel.vue'
+import BoardCandidatesPanel from '../components/BoardCandidatesPanel.vue'
 import BoardCardForm from '../components/BoardCardForm.vue'
 import BoardInviteShare from '../components/BoardInviteShare.vue'
 import BrandMark from '../components/BrandMark.vue'
 import { useBoardSubscription } from '../composables/useBoardSubscription'
+import { useBoardCandidates } from '../composables/useBoardCandidates'
 import { useSession } from '../stores/session'
 import { cardPosition, nextCardPosition } from '../utils/cardPositions'
 
@@ -45,6 +47,7 @@ const arrangementPending = ref('')
 const arrangementError = ref('')
 const arrangementNotice = ref('')
 const arrangeButton = useTemplateRef('arrangeButton')
+const candidateButton = useTemplateRef('candidateButton')
 const deleteDialog = useTemplateRef('deleteDialog')
 const cardToDelete = shallowRef(null)
 const isDeletingCard = ref(false)
@@ -71,6 +74,28 @@ const memberNames = computed(() => new Map(board.value?.members.map(member => [m
 const formImagePreview = computed(() => cardImage.value?.preview
   ?? (isImageRemoved.value ? '' : editingCard.value?.imageUrl ?? ''))
 const subscribedBoardId = computed(() => session.account && status.value === 'ready' ? board.value?.boardId : null)
+const {
+  isOpen: isCandidatesOpen,
+  selectedIds: candidateIds,
+  selectedCards: candidateCards,
+  editLocation: candidateLocation,
+  savedSet: savedCandidateSet,
+  pending: candidatePending,
+  error: candidateError,
+  ...candidateActions
+} = useBoardCandidates(board, {
+  applySavedCard,
+  redirectForBoardAccess,
+  refreshCard,
+  synchronizeBoard,
+})
+const canOpenCandidates = computed(
+  () =>
+    !isArrangementOpen.value &&
+    !isCardFormOpen.value &&
+    !isSavingCard.value &&
+    !cardToDelete.value,
+)
 const connectionStatus = useBoardSubscription(subscribedBoardId, {
   onCard: card => applySavedCard(board.value, card),
   onCardsMoved: applyArrangementEvent,
@@ -80,8 +105,19 @@ const connectionStatus = useBoardSubscription(subscribedBoardId, {
   syncBoard: synchronizeBoard,
 })
 
+function openCandidates() {
+  if (canOpenCandidates.value) candidateActions.open()
+}
+
+async function closeCandidates() {
+  candidateActions.close()
+  await nextTick()
+  candidateButton.value?.focus()
+}
+
 // 카드 입력을 열고 이전 입력에서 표시한 안내를 비웁니다.
 function openCardForm(origin = 'card') {
+  if (isCandidatesOpen.value) return
   cardFieldErrors.value = {}
   cardSaveError.value = ''
   cardNotice.value = ''
@@ -93,7 +129,7 @@ function openCardForm(origin = 'card') {
 }
 
 function editCard(card, trigger) {
-  if (isCardFormOpen.value || isSavingCard.value || isArrangementOpen.value) return
+  if (isCardFormOpen.value || isSavingCard.value || isArrangementOpen.value || isCandidatesOpen.value) return
   editingCard.value = card
   editTrigger = trigger
   openCardForm('edit')
@@ -172,7 +208,7 @@ function clearCardError(field) {
 
 // 파일이나 클립보드 이미지 한 장을 확인한 뒤 카드 입력에 미리보기를 띄웁니다.
 function previewCardImage(file) {
-  if (!board.value || isSavingCard.value || cardToDelete.value) return
+  if (!board.value || isSavingCard.value || cardToDelete.value || isCandidatesOpen.value) return
   if (file.size === 0) {
     imageError.value = '빈 파일은 올릴 수 없어요. 다른 이미지를 선택해 주세요.'
     return
@@ -203,7 +239,8 @@ function selectCardImage(event) {
 
 // 메모 등 텍스트 입력에서의 붙여넣기는 브라우저 기본 동작을 따릅니다.
 function pasteCardImage(event) {
-  if (!board.value || isSavingCard.value || isArrangementOpen.value || event.defaultPrevented) return
+  if (!board.value || isSavingCard.value || isArrangementOpen.value
+    || isCandidatesOpen.value || event.defaultPrevented) return
   const target = event.target
   if (target instanceof HTMLElement
     && (target.isContentEditable || target.matches('textarea, input:not([type="radio"])'))) return
@@ -223,14 +260,15 @@ function allowCardImageDrop(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  transfer.dropEffect = board.value && !isSavingCard.value && !isArrangementOpen.value ? 'copy' : 'none'
+  transfer.dropEffect = board.value && !isSavingCard.value && !isArrangementOpen.value && !isCandidatesOpen.value
+    ? 'copy' : 'none'
 }
 
 function dropCardImage(event) {
   const transfer = event.dataTransfer
   if (!transfer?.types.includes('Files')) return
   event.preventDefault()
-  if (!board.value || isSavingCard.value || isArrangementOpen.value) return
+  if (!board.value || isSavingCard.value || isArrangementOpen.value || isCandidatesOpen.value) return
 
   const { files } = transfer
   if (files.length > 1) {
@@ -349,7 +387,7 @@ async function closeArrangement() {
 
 // 기본 권역 미리보기를 연 뒤 같은 패널에서 테마 기준으로도 요청할 수 있습니다.
 function openArrangement() {
-  if (isArrangementOpen.value || isCardFormOpen.value || isSavingCard.value) return
+  if (isArrangementOpen.value || isCardFormOpen.value || isSavingCard.value || isCandidatesOpen.value) return
   isArrangementOpen.value = true
   arrangementNotice.value = ''
   void selectArrangementAxis('REGION')
@@ -673,15 +711,30 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="board" class="workspace-actions">
         <button v-if="board.cards.length" ref="arrangeButton" class="button workspace-bar arrange-button"
-                type="button" :aria-expanded="isArrangementOpen" :disabled="isCardFormOpen || isSavingCard"
+                type="button" :aria-expanded="isArrangementOpen"
+                :disabled="isCardFormOpen || isSavingCard || isCandidatesOpen"
                 :aria-controls="isArrangementOpen ? 'board-arrangement-panel' : undefined"
                 @click="openArrangement">AI로 정리</button>
+        <button
+          v-if="board.cards.length || isCandidatesOpen"
+          ref="candidateButton"
+          class="button primary workspace-bar candidates-button"
+          type="button"
+          :aria-expanded="isCandidatesOpen"
+          :aria-controls="
+            isCandidatesOpen ? 'board-candidates-panel' : undefined
+          "
+          :disabled="!canOpenCandidates"
+          @click="openCandidates"
+        >
+          후보 고르기
+        </button>
         <button
           v-if="board.cards.length && !isCardFormOpen"
           ref="imageButton"
           class="button workspace-bar"
           type="button"
-          :disabled="isSavingCard || isArrangementOpen"
+          :disabled="isSavingCard || isArrangementOpen || isCandidatesOpen"
           :aria-describedby="imageError ? 'board-image-error' : undefined"
           @click="chooseCardImage"
         >이미지 파일 선택</button>
@@ -692,7 +745,7 @@ onBeforeUnmount(() => {
           type="button"
           :aria-expanded="isCardFormOpen"
           :aria-controls="isCardFormOpen ? 'board-card-entry' : undefined"
-          :disabled="isCardFormOpen || isSavingCard || isArrangementOpen"
+          :disabled="isCardFormOpen || isSavingCard || isArrangementOpen || isCandidatesOpen"
           @click="openCardForm()"
         >이미지 없이 추가</button>
         <div class="workspace-bar workspace-collaboration">
@@ -727,21 +780,26 @@ onBeforeUnmount(() => {
       class="form-error workspace-image-error"
       role="alert"
     >{{ imageError }}</p>
-    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen || isArrangementOpen }">
+    <div v-if="status === 'ready'" class="workspace-content" :class="{ 'with-card-form': isCardFormOpen || isArrangementOpen || isCandidatesOpen }">
       <BoardCardCanvas
         v-if="board.cards.length"
         :cards="board.cards"
         :member-names="memberNames"
         :editing-id="editingCard?.cardId"
-        :form-open="isCardFormOpen || isArrangementOpen"
+        :form-open="isCardFormOpen || isArrangementOpen || isCandidatesOpen"
         :arrangement-preview="arrangementPreview"
-        :busy="isSavingCard"
+        :candidate-ids="isCandidatesOpen ? candidateIds : null"
+        :busy="isSavingCard || Boolean(candidatePending)"
         :pending-move="pendingMove"
         :move-error="moveError"
         @edit-card="editCard"
         @move-card="moveCard"
         @delete-card="confirmCardDeletion"
+        @toggle-candidate="candidateActions.toggle"
       />
+      <section v-else-if="isCandidatesOpen" class="workspace-state">
+        <p class="help">보드에 선택할 카드가 없어요.</p>
+      </section>
       <section v-else class="workspace-state" :class="{ 'workspace-empty': !isCardFormOpen }">
         <div v-if="!isCardFormOpen" class="empty-card" aria-hidden="true">
           <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -786,6 +844,19 @@ onBeforeUnmount(() => {
         @choose-axis="selectArrangementAxis"
         @apply="submitArrangement"
         @close="closeArrangement"
+      />
+      <BoardCandidatesPanel
+        v-if="isCandidatesOpen"
+        :cards="candidateCards"
+        :edit-location="candidateLocation"
+        :saved-set="savedCandidateSet"
+        :pending="candidatePending"
+        :error="candidateError"
+        @edit-location="candidateActions.startLocation"
+        @save-location="candidateActions.saveLocation"
+        @cancel-location="candidateActions.cancelLocation"
+        @save="candidateActions.save"
+        @close="closeCandidates"
       />
       <BoardCardForm
         v-if="isCardFormOpen"
@@ -885,6 +956,10 @@ onBeforeUnmount(() => {
   box-shadow: var(--shadow);
 }
 .workspace-bar.arrange-button { background: #ffcb59; }
+.workspace-bar.candidates-button {
+  background: var(--basalt);
+  color: var(--paper);
+}
 .workspace-bar {
   display: flex;
   flex-wrap: wrap;
