@@ -17,6 +17,8 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
   const error = ref('')
   const reviewPending = ref(false)
   const reviewError = ref('')
+  // null은 충돌 없음, 빈 배열은 서버가 조건 번호를 특정하지 못한 충돌입니다.
+  const conflictIds = shallowRef(null)
   let reviewRun = 0
   const eligible = computed(() => board.value?.cards.filter(card => card.category !== '숙소') ?? [])
   const selectedCards = computed(() => eligible.value.filter(card => selectedIds.value.has(card.cardId)))
@@ -31,6 +33,7 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
 
   // 협업 중 원본 카드가 바뀌어도 이미 계산한 초안은 그대로 확정할 수 있습니다.
   function invalidateReview() {
+    conflictIds.value = null
     interpretation.value = null
     reviewError.value = ''
   }
@@ -180,6 +183,9 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
         constraints = [...constraints, saved]
       }
       interpretation.value = { ...current, constraints }
+      if (conflictIds.value?.includes(saved.constraintId) || conflictIds.value?.length === 0) {
+        conflictIds.value = null
+      }
       itinerary.value = null
       return true
     } catch (cause) {
@@ -209,11 +215,17 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
     error.value = ''
     try {
       const result = await calculateItinerary(current.candidateSetId)
-      if (isCurrent()) itinerary.value = result
+      if (isCurrent()) {
+        conflictIds.value = null
+        itinerary.value = result
+      }
     } catch (cause) {
       if (!isCurrent() || await redirectForBoardAccess(cause) || !isCurrent()) return
       const code = cause instanceof ApiError ? cause.body.code : null
-      if (['ERR_CANDIDATE_SET_STALE', 'ERR_ITINERARY_STALE', 'ERR_NOT_FOUND'].includes(code)) {
+      if (cause?.status === 422 && code === 'ERR_NO_FEASIBLE_PLAN') {
+        const ids = cause.body.constraintIds
+        conflictIds.value = Array.isArray(ids) ? ids.filter(Number.isSafeInteger) : []
+      } else if (['ERR_CANDIDATE_SET_STALE', 'ERR_ITINERARY_STALE', 'ERR_NOT_FOUND'].includes(code)) {
         invalidateReview()
         if (code === 'ERR_NOT_FOUND') savedSet.value = null
         error.value = '일정에 사용할 정보가 바뀌었어요. AI 조건을 다시 분석해 주세요.'
@@ -237,7 +249,7 @@ export function useBoardCandidates(board, { applySavedCard, redirectForBoardAcce
   watch(board, close)
 
   return { isOpen, selectedIds, selectedCards, editLocation, interpretation, itinerary, pending, error,
-    isReviewing: reviewPending, canReview, canCalculate, reviewError,
+    isReviewing: reviewPending, canReview, canCalculate, reviewError, conflictIds,
     open, close, toggle, startLocation, cancelLocation, saveLocation, review, calculate, backToConditions,
     saveCondition, saveRequiredVisit }
 }

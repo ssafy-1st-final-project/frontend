@@ -28,6 +28,7 @@ function cardInfo({ category, placeName, displayName }) {
       <div><dt>방문</dt><dd>{{ visitCount }}곳</dd></div>
       <div><dt>제외</dt><dd>{{ itinerary.exclusions.length }}곳</dd></div>
       <div><dt>이동 합계</dt><dd>{{ totalTravel }}</dd></div>
+      <div><dt>강한 제약 위반</dt><dd>{{ itinerary.score?.hard === 0 ? '0건' : '확인 불가' }}</dd></div>
     </dl>
     <p v-if="itinerary.approximateTravel" class="help">근사 이동시간을 사용했어요.</p>
     <section v-for="day in itinerary.days" :key="day.dayNo">
@@ -60,7 +61,7 @@ function cardInfo({ category, placeName, displayName }) {
 .itinerary-result { display: grid; gap: 14px; overflow-wrap: anywhere; }
 h3, p, dl, dd, ol, ul { margin: 0; }
 h3 { font-size: 14px; }
-dl { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 12px; background: var(--sky); border-radius: 12px; }
+dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; background: var(--sky); border-radius: 12px; }
 dt { font-size: 12px; color: var(--muted); }
 dd { font-size: 16px; font-weight: 700; }
 section { display: grid; gap: 6px; }
