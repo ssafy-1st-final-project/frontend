@@ -18,7 +18,7 @@ export function compareRuns(base, candidate) {
   const runs = [base, candidate]
   if (base.runId === candidate.runId) reasons.add('같은 실행 ID')
   if (runs.some(isRunning)) reasons.add('실행 중')
-  if (runs.some(run => run.mode !== 'LIVE')) reasons.add('고정 응답 또는 저장 응답 재생')
+  if (runs.some(run => run.mode !== 'LIVE')) reasons.add('실제 모델 실행이 아님(고정 응답 또는 저장 응답 재생)')
   if (runs.some(run => !run.promptVersion)) reasons.add('버전 기록 없음')
   else if (base.promptVersion === candidate.promptVersion) reasons.add('같은 버전')
   if (runs.some(run => run.promptSource !== 'LANGFUSE' || !run.promptHash)) {
@@ -83,4 +83,27 @@ export function summarize(items) {
     median: elapsed.length % 2 ? elapsed[middle] : (elapsed[middle - 1] + elapsed[middle]) / 2,
     p95: elapsed[Math.ceil(elapsed.length * 0.95) - 1],
   }
+}
+
+// 기준 실행과 바로 비교할 수 있는 다른 실행을 이력 순서대로 돌려줍니다.
+export function comparablePartners(base, runs) {
+  if (!base) return []
+  return runs.filter(run => run.runId !== base.runId && compareRuns(base, run).pairs.length > 0)
+}
+
+
+/**
+ * 새로 접수한 실행(pick.runId)을 접수 당시의 기준(pick.baseId)과 자동으로 짝지을지 정합니다.
+ * wait: 아직 목록에 없거나 실행 중이라 판정을 미룹니다.
+ * drop: 사용자가 다른 조합을 골랐거나 비교할 수 없어 자동 선택을 그만둡니다.
+ * pair: 기준을 유지하고 새 실행을 후보로 고릅니다.
+ */
+export function resolveAutoPair(pick, runs, { selectedId, comparisonId }) {
+  const run = runs.find(item => item.runId === pick.runId)
+  if (!run) return { status: 'wait' }
+  if (selectedId !== run.runId || comparisonId) return { status: 'drop' }
+  if (isRunning(run)) return { status: 'wait' }
+  const base = pick.baseId && runs.find(item => item.runId === pick.baseId)
+  if (base && compareRuns(base, run).pairs.length) return { status: 'pair', baseId: base.runId, runId: run.runId }
+  return { status: 'drop' }
 }

@@ -1,5 +1,5 @@
 // 개발자 평가의 비용, 버전, 실행 상태와 측정값을 표시합니다.
-export const MODES = { FIXED: '고정 응답', LIVE: '실모델', REPLAY: '저장 응답 재생' }
+export const MODES = { FIXED: '무료 점검', LIVE: '실제 모델', REPLAY: '저장 응답 재생' }
 export const STATUS = {
   PENDING: '대기', RUNNING: '진행 중', COMPLETED: '완료', FAILED: '실패', STOPPED: '중단', UNCERTAIN: '과금 미확인',
 }
@@ -71,12 +71,58 @@ export function version(run) {
   return run.promptVersion ? `v${run.promptVersion}` : '버전 기록 없음'
 }
 
-export function runName(run) {
-  const date = run.createdAt && new Date(run.createdAt).toLocaleString('ko-KR', {
+// 실행에 들어간 예시 ID(첫 등장 순서)와 가장 큰 반복 번호를 돌려줍니다.
+export function runSettings(run) {
+  const items = run?.items ?? []
+  const scenarioIds = [...new Set(items.map(item => item.scenarioId))]
+  const repeats = Math.max(0, ...items.map(item => item.repeat).filter(Number.isSafeInteger))
+  return { scenarioIds, repeats }
+}
+
+export function runTime(run) {
+  if (!run?.createdAt) return ''
+  return new Date(run.createdAt).toLocaleString('ko-KR', {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   })
-  const id = run.legacyId && run.legacyId !== run.runId ? run.legacyId : run.runId.slice(0, 8)
-  return [version(run), MODES[run.mode], STATUS[run.status], date, id].filter(Boolean).join(' · ')
+}
+
+export function runShortId(run) {
+  return run.legacyId && run.legacyId !== run.runId ? run.legacyId : run.runId.slice(0, 8)
+}
+
+export function runScope(run) {
+  const { scenarioIds, repeats } = runSettings(run)
+  return scenarioIds.length && repeats ? `예시 ${scenarioIds.length}개×${repeats}회` : ''
+}
+
+// 좁은 선택 상자에서도 같은 버전의 실행을 구별하도록 버전·시각·ID를 앞에 둡니다.
+export function runName(run) {
+  return [version(run), runTime(run), runShortId(run), MODES[run.mode], STATUS[run.status], runScope(run)]
+    .filter(Boolean).join(' · ')
+}
+
+function sign(value) {
+  if (value > 0) return '+'
+  return value < 0 ? '−' : ''
+}
+
+// 후보에서 기준을 뺀 차이입니다. 한쪽이라도 측정하지 못했으면 차이도 측정하지 않습니다.
+export function formatDifference(kind, previous, current, unit) {
+  if (!Number.isFinite(previous) || !Number.isFinite(current)) return '측정 불가'
+  if (kind === 'points') {
+    const value = Number(((current - previous) * 100).toFixed(2))
+    return `${sign(value)}${Math.abs(value)}%p`
+  }
+  if (kind === 'amount') {
+    const value = Number((current - previous).toFixed(8))
+    return `${sign(value)}${amount(Math.abs(value), unit)}`
+  }
+  if (kind === 'duration') {
+    const value = current - previous
+    return `${sign(value)}${duration(Math.abs(value))}`
+  }
+  const value = Number((current - previous).toFixed(4))
+  return `${sign(value)}${Math.abs(value)}`
 }
 
 export function traceLink(url) {
@@ -100,4 +146,9 @@ export function progress(items) {
     else counts[item.status]++
   }
   return { ...counts, executed: items.length - counts.skipped - counts.PENDING }
+}
+
+// 처음 고를 기준 실행입니다. 서버의 최신순을 그대로 믿고 첫 실제 모델 실행을, 없으면 가장 최근 기록을 고릅니다.
+export function initialRun(runs) {
+  return runs.find(run => run.mode === 'LIVE') ?? runs[0] ?? null
 }

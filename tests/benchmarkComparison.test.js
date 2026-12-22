@@ -1,8 +1,8 @@
 // 비교 가능성, 분모 합산, 같은 예시·반복에서 고쳐진 조건과 새 오류를 검증합니다.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { compareRuns, summarize } from '../src/utils/benchmarkComparison.js'
-import { conditionRows } from '../src/utils/benchmarkConditions.js'
+import { comparablePartners, compareRuns, resolveAutoPair, summarize } from '../src/utils/benchmarkComparison.js'
+import { collectChanges, conditionRows, rowKind } from '../src/utils/benchmarkConditions.js'
 
 const run = {
   mode: 'LIVE', status: 'COMPLETED', provider: 'GMS', unit: 'CREDITS', model: 'mock',
@@ -95,4 +95,121 @@ test('모델이 맞힌 조건과 일정 반영을 구분하고 새로 틀린 날
   assert.equal(rows[0].results[1].varies, true)
   assert.equal(rows[2].results[1].varies, false)
   assert.equal(rows[3].results[1].label, '잘못 추가')
+})
+
+test('여러 회차의 같은 변화는 한 번만 모아 새 오류부터 보여 주고, 반복 차이만 있는 조건은 따로 남긴다', () => {
+  const day = { type: 'DAY_PIN', cardId: 1, params: { day: 2 }, satisfied: true }
+  const lunch = { type: 'MEAL_SLOT', cardId: 2, params: { slot: 'LUNCH' }, satisfied: true }
+  const stay = { type: 'DURATION', cardId: 3, params: { minutes: 60 }, satisfied: true }
+  const cards = [{ cardId: 1 }, { cardId: 2 }, { cardId: 3 }]
+  const attempt = (repeat, extracted, dayKept) => ({
+    scenarioId: 'dev01', repeat, status: 'COMPLETED',
+    detail: { cards, expected: [{ ...day, satisfied: dayKept }, lunch, stay], extracted },
+  })
+  const base = [attempt(1, [lunch, stay], false), attempt(2, [lunch], false)]
+  const candidate = [attempt(1, [day, stay], true), attempt(2, [day], true)]
+  const runs = [{ items: base }, { items: candidate }]
+  const pairs = [[base[0], candidate[0]], [base[1], candidate[1]], [{ ...base[0], detail: null }, candidate[0]]]
+  const changes = collectChanges(runs, pairs)
+  assert.deepEqual(changes.map(change => [change.kind, change.row.card.cardId, change.repeats, change.total]), [
+    ['새 오류', 2, [1, 2], 2], ['개선', 1, [1, 2], 2], ['varies', 3, [1, 2], 2],
+  ])
+  assert.deepEqual(changes[1].satisfied, [false, true])
+  assert.deepEqual(changes[1].row.results.map(result => result.label), ['누락', '추출'])
+  assert.deepEqual(collectChanges([{ items: [base[0]] }, { items: [base[0]] }], [[base[0], base[0]]]), [])
+})
+
+test('추출 정오는 같고 일정 반영만 다르면 schedule로 구분하고, 기준과 후보를 바꾸면 개선과 새 오류가 뒤바뀐다', () => {
+  const date = { type: 'DAY_PIN', cardId: 1, params: { day: 2 } }
+  const item = (expectedKept, extracted) => ({
+    scenarioId: 'dev01', repeat: 1, status: 'COMPLETED',
+    detail: { cards: [], expected: [{ ...date, satisfied: expectedKept }], extracted },
+  })
+  const missed = item(false, [])
+  const keptMissed = item(true, [])
+  const found = item(true, [{ ...date, satisfied: true }])
+  const rows = items => conditionRows(items.map(value => ({ items: [value] })), items)
+  assert.equal(rowKind(rows([missed, keptMissed])[0]), 'schedule')
+  assert.equal(rowKind(rows([missed, found])[0]), '개선')
+  assert.equal(rowKind(rows([found, missed])[0]), '새 오류')
+  assert.equal(rowKind(rows([found, found])[0]), '')
+  const changes = collectChanges([{ items: [missed] }, { items: [keptMissed] }], [[missed, keptMissed]])
+  assert.deepEqual(changes.map(change => [change.kind, change.satisfied]), [['schedule', [false, true]]])
+})
+
+test('바로 비교할 수 있는 실행만 제안하고 자기 자신과 무료 점검은 제외한다', () => {
+  const fixed = { ...candidate, runId: 'fixed', mode: 'FIXED' }
+  const same = { ...candidate, runId: 'same', promptVersion: 1, promptHash: 'hash1' }
+  assert.deepEqual(comparablePartners(run, [run, candidate, fixed, same]).map(item => item.runId), ['candidate'])
+  assert.deepEqual(comparablePartners(null, [run, candidate]), [])
+})
+
+test('새 실행이 끝나 기준과 비교할 수 있을 때만 기준을 유지하고 새 실행을 후보로 고른다', () => {
+  const pick = { runId: 'candidate', baseId: 'base' }
+  const fresh = { selectedId: 'candidate', comparisonId: '' }
+  assert.deepEqual(resolveAutoPair(pick, [candidate, run], fresh), { status: 'pair', baseId: 'base', runId: 'candidate' })
+  // 실행 중이거나 아직 목록에 없으면 판정을 미룹니다.
+  assert.equal(resolveAutoPair(pick, [{ ...candidate, status: 'RUNNING' }, run], fresh).status, 'wait')
+  assert.equal(resolveAutoPair(pick, [run], fresh).status, 'wait')
+  // 사용자가 다른 기록이나 후보를 고르면 덮어쓰지 않습니다.
+  assert.equal(resolveAutoPair(pick, [candidate, run], { selectedId: 'base', comparisonId: '' }).status, 'drop')
+  assert.equal(resolveAutoPair(pick, [candidate, run], { selectedId: 'candidate', comparisonId: 'base' }).status, 'drop')
+  // 첫 실행, 고정 응답, 같은 버전, 반복 불일치는 새 실행만 보여 줍니다.
+  assert.equal(resolveAutoPair({ runId: 'candidate', baseId: null }, [candidate, run], fresh).status, 'drop')
+  for (const changed of [{ mode: 'FIXED' }, { promptVersion: 1, promptHash: 'hash1' }, { items: candidate.items.slice(1) }]) {
+    assert.equal(resolveAutoPair(pick, [{ ...candidate, ...changed }, run], fresh).status, 'drop')
+  }
+})
+
+test('접수가 확인된 자동 후보 대상은 접수 불명 키와 따로 저장되고, 지우거나 손상되면 남지 않는다', async () => {
+  const { AUTO_PAIR_KEY, loadAutoPair, saveAutoPair } = await import('../src/utils/benchmarkAutoPair.js')
+  const store = new Map()
+  const storage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  }
+  assert.notEqual(AUTO_PAIR_KEY, 'benchmark.pending')
+  saveAutoPair(storage, { runId: 'candidate', baseId: 'base' })
+  assert.deepEqual(loadAutoPair(storage), { runId: 'candidate', baseId: 'base' })
+  assert.equal(store.has('benchmark.pending'), false)
+  saveAutoPair(storage, null)
+  assert.equal(loadAutoPair(storage), null)
+  store.set(AUTO_PAIR_KEY, '{broken')
+  assert.equal(loadAutoPair(storage), null)
+  assert.equal(store.has(AUTO_PAIR_KEY), false)
+})
+
+
+test('회차마다 개선과 새 오류가 뒤집힌 조건은 요약에서 반복마다 달라짐 1건이고 회차별 판정은 그대로 남는다', () => {
+  const day = { type: 'DAY_PIN', cardId: 3, params: { day: 2 }, satisfied: true }
+  const cards = [{ cardId: 3, placeName: '관덕정', nameDesc: '둘째 날에 가자' }]
+  const attempt = (repeat, found) => ({
+    scenarioId: 'dev01', repeat, status: 'COMPLETED',
+    detail: { cards, expected: [{ ...day, satisfied: found }], extracted: found ? [day] : [] },
+  })
+  const base = [attempt(1, false), attempt(2, true), attempt(3, false)]
+  const candidate = [attempt(1, true), attempt(2, false), attempt(3, true)]
+  const runs = [{ items: base }, { items: candidate }]
+  const pairs = [[base[0], candidate[0]], [base[1], candidate[1]]]
+  const changes = collectChanges(runs, pairs)
+  assert.deepEqual(changes.map(change => [change.kind, change.repeats, change.total]), [['varies', [1, 2], 2]])
+  assert.deepEqual(changes[0].row.results.map(result => result.varies), [true, true])
+  // 회차별 상세의 판정은 덮어쓰지 않습니다.
+  assert.equal(rowKind(conditionRows(runs, pairs[0])[0]), '개선')
+  assert.equal(rowKind(conditionRows(runs, pairs[1])[0]), '새 오류')
+  // 넘겨받은 쌍만 판정하므로 한쪽이 끝나지 않은 3회차는 세지 않고, 1회차만 남으면 안정된 개선입니다.
+  assert.deepEqual(collectChanges(runs, [pairs[0], [base[2], { ...candidate[2], detail: null }]])
+    .map(change => [change.kind, change.repeats, change.total]), [['개선', [1], 1]])
+})
+
+test('일부 회차에만 나타난 잘못 추가도 반복마다 달라짐으로 묶고 모든 회차 상세를 연결한다', () => {
+  const extra = { type: 'MUST_VISIT', cardId: 1, params: {}, satisfied: true }
+  const attempt = (repeat, extracted) => ({
+    scenarioId: 'dev01', repeat, status: 'COMPLETED', detail: { cards: [], expected: [], extracted },
+  })
+  const base = [attempt(1, [extra]), attempt(2, [])]
+  const candidate = [attempt(1, []), attempt(2, [])]
+  const changes = collectChanges([{ items: base }, { items: candidate }], [[base[0], candidate[0]], [base[1], candidate[1]]])
+  assert.deepEqual(changes.map(change => [change.kind, change.repeats]), [['varies', [1, 2]]])
 })

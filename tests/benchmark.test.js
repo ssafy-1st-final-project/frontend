@@ -1,10 +1,11 @@
 // DEV 전용 실행의 비용 경계와 이력·상세·비교 화면의 표시 및 요청을 검증합니다.
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { after, test } from 'node:test'
 import { createServer } from 'vite'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { estimate, promptVersionOptions, ratio, runName, traceLink } from '../src/utils/benchmark.js'
+import { estimate, initialRun, promptVersionOptions, ratio, runName, runSettings, traceLink } from '../src/utils/benchmark.js'
 
 const catalog = {
   scenarios: [{ id: 'dev01', title: '제주도' }],
@@ -16,6 +17,7 @@ after(() => vite.close())
 const { default: Setup } = await vite.ssrLoadModule('/src/components/benchmark/BenchmarkSetup.vue')
 const { default: Results } = await vite.ssrLoadModule('/src/components/benchmark/BenchmarkResults.vue')
 const { default: Detail } = await vite.ssrLoadModule('/src/components/benchmark/CaseDetail.vue')
+const { default: Metrics } = await vite.ssrLoadModule('/src/components/benchmark/MetricTable.vue')
 const api = await vite.ssrLoadModule('/src/api/benchmarks.js')
 
 const row = {
@@ -71,6 +73,37 @@ test('실행 중에는 제출할 수 없고 고정 응답이 기본이다', asyn
   const html = await renderToString(createSSRApp(Setup, { catalog, busy: true, submitting: false }))
   assert.match(html, /<input(?=[^>]+checked)(?=[^>]+value="FIXED")[^>]*>/)
   assert.match(html, /<button type="submit"[^>]*disabled/)
+  assert.match(html, /무료 점검.*실제 모델/s)
+})
+
+test('실행에 들어간 예시와 반복 횟수를 되돌리고, 기준 실행과 다르면 같게 맞추는 버튼만 보여 준다', async () => {
+  assert.deepEqual(runSettings({ items: [
+    { scenarioId: 'dev02', repeat: 1 }, { scenarioId: 'dev01', repeat: 2 }, { scenarioId: 'dev02', repeat: 2 },
+  ] }), { scenarioIds: ['dev02', 'dev01'], repeats: 2 })
+  assert.deepEqual(runSettings(null), { scenarioIds: [], repeats: 0 })
+  assert.match(runName({ ...run, items: [row, { ...row, repeat: 2 }] }), /v1 · syntheti · 실제 모델 · 완료 · 예시 1개×2회/)
+
+  const twice = { ...run, items: [row, { ...row, repeat: 2 }] }
+  const differs = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference: twice }))
+  assert.match(differs, /기준 실행\(v1\): 예시 1개 × 2회/)
+  assert.match(differs, /같은 예시·반복으로 맞추기/)
+  const same = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference: run }))
+  assert.match(same, /기준 실행\(v1\)과 같은 예시·반복입니다/)
+  assert.doesNotMatch(same, /맞추기/)
+  // 패널을 열면 기준의 예시·반복을 불러와 건수가 맞고, 응답 방식은 무료 점검 그대로입니다.
+  const seeded = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference: twice, open: true }))
+  assert.match(seeded, /기준 실행\(v1\)과 같은 예시·반복입니다/)
+  assert.match(seeded, /2건 무료 점검 실행/)
+  assert.match(seeded, /<input(?=[^>]+checked)(?=[^>]+value="FIXED")[^>]*>/)
+  // 불러올 수 없는 기준(범위 밖 반복, 사라진 예시)은 기본값 1건입니다.
+  const tooMany = { ...run, items: [{ ...row, repeat: 11 }] }
+  for (const reference of [tooMany, { ...run, items: [{ ...row, scenarioId: 'dev99' }] }]) {
+    const html = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference, open: true }))
+    assert.match(html, /1건 무료 점검 실행/)
+  }
+  const unknown = { ...run, items: [{ ...row, scenarioId: 'dev99' }] }
+  const hidden = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference: unknown }))
+  assert.doesNotMatch(hidden, /기준 실행\(/)
 })
 
 test('양쪽 완료 쌍의 전달 조건 충족률 100%와 정답 기준 75%를 구분하고 전송 실패 후에도 두 CSV를 제공한다', async () => {
@@ -84,15 +117,86 @@ test('양쪽 완료 쌍의 전달 조건 충족률 100%와 정답 기준 75%를 
   assert.match(html, /href="\/api\/v1\/benchmarks\/runs\/candidate\/csv"/)
   assert.match(html, /실행 ID.*synthetic.*hash1.*candidate.*hash2/s)
   assert.match(html, /해석 F1.*0%p/s)
+  assert.match(html, /조건별 기록이 없는 실행이라 달라진 조건을 계산할 수 없습니다/)
   assert.equal(ratio(null), '—')
   assert.equal(ratio(0), '0%')
+})
+
+test('두 버전에서 달라진 조건을 메모 원문, 각 버전의 추출 여부, 일정 반영 차이와 함께 먼저 보여 준다', async () => {
+  const card = { cardId: 3, placeName: '관덕정', nameDesc: '둘째 날에 가자' }
+  const day = { type: 'DAY_PIN', cardId: 3, params: { day: 2 }, satisfied: false }
+  const answer = { ...day, satisfied: true }
+  const visits = [{ cardId: 3, date: '2027-04-05', arriveAt: '09:10:00', departAt: '10:10:00' }]
+  const base = { ...run, items: [{ ...row, detail: { cards: [card], expected: [day], extracted: [], visits } }] }
+  const candidate = {
+    ...comparison,
+    items: [{ ...comparison.items[0], detail: { cards: [card], expected: [answer], extracted: [answer], visits } }],
+  }
+  const html = await renderToString(createSSRApp(Results, {
+    run: base, comparison: candidate, titles: { dev01: '제주시 유적' },
+  }))
+  assert.match(html, /달라진 조건.*새 오류 <b[^>]*>0<\/b>건.*개선 <b[^>]*>1<\/b>건/s)
+  assert.match(html, /dev01<\/b> 제주시 유적.*둘째 날에 가자.*관덕정.*정답 조건.*방문 날짜 2일차/s)
+  assert.match(html, /기준 v1.*누락.*일정 미반영.*후보 v2.*추출.*일정 반영/s)
+  assert.doesNotMatch(html, /이 차이로|우연히/)
+  assert.match(html, /1회 중 1회.*1회차 상세/s)
+  assert.match(html, /dev01<\/b> 1회차.*개선 1/s)
+})
+
+test('추출 결과는 같고 최종 일정의 반영만 다른 조건과 방문 일정 차이를 따로 보여 준다', async () => {
+  const card = { cardId: 3, placeName: '관덕정', nameDesc: '둘째 날에 가자' }
+  const day = { type: 'DAY_PIN', cardId: 3, params: { day: 2 } }
+  const detail = kept => ({ cards: [card], expected: [{ ...day, satisfied: kept }], extracted: [{ ...day, satisfied: kept }], visits: [] })
+  const base = { ...run, items: [{ ...row, scheduleHash: 'first', detail: detail(false) }] }
+  const candidate = { ...comparison, items: [{ ...comparison.items[0], scheduleHash: 'second', detail: detail(true) }] }
+  const html = await renderToString(createSSRApp(Results, { run: base, comparison: candidate }))
+  assert.match(html, /새 오류 <b[^>]*>0<\/b>건.*개선 <b[^>]*>0<\/b>건.*일정 반영만 다름 <b[^>]*>1<\/b>건/s)
+  assert.match(html, /방문 일정이 다른 쌍 <b[^>]*>1<\/b>\/1/)
+  assert.match(html, /둘째 날에 가자.*기준 v1.*추출.*일정 미반영.*후보 v2.*추출.*일정 반영/s)
+  assert.match(html, /dev01<\/b> 1회차.*일정 반영만 다름 1.*방문 일정 다름/s)
+  assert.doesNotMatch(html, /결과 같음/)
+})
+
+test('한쪽이 끝나지 않은 쌍은 집계에서 빼고 실행별 상태를 맨 위에 요약한다', async () => {
+  const base = { ...run, items: [row, { ...row, repeat: 2 }] }
+  const candidate = {
+    ...comparison,
+    items: [comparison.items[0], { ...comparison.items[0], repeat: 2, status: 'FAILED', reason: 'MODEL_FAILED' }],
+  }
+  const html = await renderToString(createSSRApp(Results, { run: base, comparison: candidate }))
+  assert.match(html, /비교 가능 1\/2쌍/)
+  assert.match(html, /한쪽이 끝나지 않은 1쌍은 집계에서 뺐습니다/)
+  assert.match(html, /후보 v2: 완료 1, 실패 1 \/ 2/)
+  assert.match(html, /모델 호출에 실패했어요/)
+})
+
+test('단일 실행의 지표는 완료한 건만 집계했다고 안내하고 차이 열을 두지 않는다', async () => {
+  const html = await renderToString(createSSRApp(Metrics, { runs: [run], pairs: [[row]] }))
+  assert.match(html, /완료한 1건만 집계합니다/)
+  assert.match(html, /완료한 건만 더했습니다/)
+  assert.doesNotMatch(html, /비교한 쌍|후보 − 기준|%p/)
+})
+
+test('실행 패널은 정답 검토를 완료로 안내하지 않고, 하나의 동의 체크에서 검토 확인과 비용 동의를 함께 받는다', async () => {
+  const source = await readFile(new URL('../src/components/benchmark/BenchmarkSetup.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /정답을 검토했으며|정답을 확인한 개발용/)
+  assert.match(source, /검토 여부는 이 화면에 표시되지 않습니다/)
+  assert.equal(source.match(/v-model="confirmed"/g).length, 1)
+  assert.match(source, /class="consent">[\s\S]*?정답을 두 사람이 검토했음을 확인했습니다[\s\S]*?예상 비용[\s\S]*?비용 발생에 동의합니다[\s\S]*?<\/label>/)
+})
+
+test('첫 요약은 기준과 후보를 라벨로 구분하고 같은 값이면 변동 없음으로 표시한다', async () => {
+  const html = await renderToString(createSSRApp(Results, { run, comparison }))
+  assert.match(html, /누락한 정답 조건.*기준 2건.*후보 2건.*\(변동 없음\)/s)
+  assert.match(html, /해석 F1.*기준 66.67%.*후보 66.67%.*\(변동 없음\)/s)
 })
 
 test('조건이 다른 실행은 이유를 표시하고 개선 폭을 계산하지 않는다', async () => {
   const changed = { ...comparison, solverHash: 'different' }
   const html = await renderToString(createSSRApp(Results, { run, comparison: changed }))
-  assert.match(html, /비교 불가.*솔버 설정 다름/)
+  assert.match(html, /비교 불가.*솔버 설정 다름/s)
   assert.doesNotMatch(html, /%p/)
+  assert.doesNotMatch(html, /달라진 조건/)
 })
 
 test('버전 없는 과거 실행의 실제 ID, 장부 금액, 원본 CSV를 유지한다', async () => {
@@ -104,7 +208,8 @@ test('버전 없는 과거 실행의 실제 ID, 장부 금액, 원본 CSV를 유
   const html = await renderToString(createSSRApp(Results, { run: old, comparison }))
   assert.match(html, /버전 기록 없음/)
   assert.match(html, /plan-fixed-01/)
-  assert.match(html, /장부 합계 12.5 크레딧/)
+  assert.match(html, /실제 사용 비용.*12\.5 크레딧/s)
+  assert.match(html, /무료 점검 결과라 버전 성능 비교에서 제외됩니다/)
   assert.match(html, /href="\/api\/v1\/benchmarks\/runs\/old\/csv"/)
   assert.doesNotMatch(html, /%p/)
 })
@@ -121,10 +226,10 @@ test('모의 예시의 원문, 고쳐진 조건, 실제 일정, 양쪽 호출의
       detail: { ...detail, expected: [answer], extracted: [answer], visits: [visit] } },
   ]
   const html = await renderToString(createSSRApp(Detail, { runs: [run, comparison], items }))
-  assert.match(html, /둘째 날에 가자.*개선.*방문 날짜 2일차.*누락.*미반영.*추출.*일정 반영/s)
-  assert.match(html, /2027-04-06 09:10–10:10.*관덕정/s)
-  assert.match(html, /전달된 조건 충족률 <b[^>]*>100% \(2\/2\)<\/b>.*정답 기준 일정 반영률 <b[^>]*>75% \(3\/4\)<\/b>/s)
-  assert.match(html, /traces\/example.*추적 ID example.*hash1.*traces\/second.*추적 ID second.*hash2/s)
+  assert.match(html, /둘째 날에 가자.*방문 날짜 2일차.*개선.*누락.*일정 미반영.*추출.*일정 반영/s)
+  assert.match(html, /2027-04-06.*방문 없음.*09:10–10:10.*관덕정.*조건 해석이 달라진 카드/s)
+  assert.match(html, /전달된 조건 충족률<\/dt><dd[^>]*>100% \(2\/2\)<\/dd>.*정답 기준 일정 반영률<\/dt><dd[^>]*>75% \(3\/4\)<\/dd>/s)
+  assert.match(html, /traces\/example.*추적 ID<\/dt><dd[^>]*>example<.*hash1.*traces\/second.*추적 ID<\/dt><dd[^>]*>second<.*hash2/s)
   assert.equal(traceLink('javascript:alert(1)'), null)
   assert.equal(traceLink('https://cloud.langfuse.com.example.org/'), null)
 })
@@ -175,4 +280,13 @@ test('목록·상세 조회는 GET만 사용하며 실행 시에만 CSRF를 발�
   await api.startRun(request)
   assert.equal(calls[3][0], '/api/v1/auth/csrf')
   assert.deepEqual(calls[4], ['/api/v1/benchmarks/runs', 'POST', JSON.stringify(request)])
+})
+
+test('처음 기준은 최신순 목록의 첫 실제 모델 실행이고, 없으면 가장 최근 기록, 빈 목록이면 없음이다', () => {
+  const fixed = { runId: 'fixed', mode: 'FIXED' }
+  const newer = { runId: 'live-new', mode: 'LIVE' }
+  const older = { runId: 'live-old', mode: 'LIVE' }
+  assert.equal(initialRun([fixed, newer, older]).runId, 'live-new')
+  assert.equal(initialRun([fixed, { runId: 'replay', mode: 'REPLAY' }]).runId, 'fixed')
+  assert.equal(initialRun([]), null)
 })
