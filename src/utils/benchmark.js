@@ -1,11 +1,7 @@
-// 실행 및 결과 화면에서 함께 쓰는 단위, 상태와 측정값 표시 규칙입니다.
-export const MODES = { FIXED: '고정 응답', LIVE: '실모델', REPLAY: '저장 응답 재생' }
+// 개발자 평가의 비용, 버전, 실행 상태와 측정값을 표시합니다.
+export const MODES = { FIXED: '무료 점검', LIVE: '실제 모델', REPLAY: '저장 응답 재생' }
 export const STATUS = {
   PENDING: '대기', RUNNING: '진행 중', COMPLETED: '완료', FAILED: '실패', STOPPED: '중단', UNCERTAIN: '과금 미확인',
-}
-export const METHODS = {
-  G0: '규칙 정리', G1: '규칙 + AI 정리', A0: '기본값 + 솔버', A1: 'AI 한 번에 계획',
-  A4: 'AI 해석 + AI 계획', A2: 'AI 해석 + 솔버',
 }
 const REASONS = {
   AI_DISABLED: '유료 호출이 꺼져 있거나 제공자 키가 없어요.',
@@ -13,11 +9,13 @@ const REASONS = {
   MODEL_FAILED: '모델 호출에 실패했어요.',
   INVALID_OUTPUT: '모델 응답이 형식에 맞지 않아요.',
   CONFLICT: '함께 적용할 수 없는 조건이 있어요.',
-  EVIDENCE_LIMIT: '근거 없는 응답이 허용 기준을 넘었어요.',
+  EVIDENCE_LIMIT: '원문 근거가 없는 조건이 제안의 5%를 넘었어요.',
   SCORING_FAILED: '채점에 실패했어요.',
   UNKNOWN_USAGE: '모델 사용량이 확인되지 않았어요.',
-  MISSING_INTERPRETATION: '공유할 해석 결과가 없어요.',
+  MISSING_INTERPRETATION: '저장된 해석 결과가 없어요.',
   INTERRUPTED: '실행이 완료되기 전에 중단됐어요.',
+  PROMPT_UNAVAILABLE: '지정한 버전을 확인하지 못했어요. Langfuse 등록 상태를 확인하세요.',
+  PROMPT_CONTAINS_EXAMPLE: '프롬프트에 개발용 예시 ID가 들어 있어요. 지시문을 확인하세요.',
 }
 
 export function reasonText(code) {
@@ -28,12 +26,24 @@ export function isRunning(run) {
   return run?.status === 'RUNNING' || run?.status === 'PENDING'
 }
 
-// A4와 A2가 함께 쓰는 해석은 시나리오마다 한 번만 산정합니다.
-export function estimate({ estimates }, mode, scenarioCount, methods) {
+// 전체 번호 목록이 없는 이전 서버에서도 확인된 운영·후보 번호를 선택할 수 있습니다.
+export function promptVersionOptions({ promptVersions, productionVersion, candidateVersion }) {
+  const versions = new Set([...(promptVersions ?? []), productionVersion, candidateVersion])
+  return [...versions]
+    .filter(id => Number.isSafeInteger(id) && id > 0)
+    .sort((a, b) => b - a)
+    .map(id => {
+      const labels = []
+      if (id === productionVersion) labels.push('운영')
+      if (id === candidateVersion) labels.push('후보')
+      return { id, label: labels.length ? `${labels.join(' · ')} v${id}` : `v${id}` }
+    })
+}
+
+// 서버도 선택한 제공자와 예상 금액을 다시 검사합니다.
+export function estimate({ estimates }, mode, scenarioCount, repeats) {
   if (mode === 'FIXED') return 0
-  const keys = methods.some(key => key === 'A4' || key === 'A2') ? [...methods, 'INTERPRET'] : methods
-  const total = keys.reduce((sum, key) => sum + estimates[key], 0)
-  return Number((total * scenarioCount).toFixed(8))
+  return Number((estimates.INTERPRET * scenarioCount * repeats).toFixed(8))
 }
 
 export function amount(value, unit) {
@@ -46,15 +56,73 @@ export function ratio(value) {
   return Number.isFinite(value) ? `${Number((value * 100).toFixed(2))}%` : '—'
 }
 
+// 비율만 남은 과거 이력에서는 분모를 추정하지 않습니다.
+export function fraction(numerator, denominator, archived) {
+  if (denominator == null && Number.isFinite(archived)) return ratio(archived)
+  if (!Number.isFinite(numerator) || !(denominator > 0)) return '측정 불가'
+  return `${ratio(numerator / denominator)} (${numerator}/${denominator})`
+}
+
 export function duration(value) {
   return Number.isFinite(value) ? `${Number((value / 1000).toFixed(3))}초` : '—'
 }
 
-export function runName(run) {
-  const date = new Date(run.createdAt).toLocaleString('ko-KR', {
+export function version(run) {
+  return run.promptVersion ? `v${run.promptVersion}` : '버전 기록 없음'
+}
+
+// 실행에 들어간 예시 ID(첫 등장 순서)와 가장 큰 반복 번호를 돌려줍니다.
+export function runSettings(run) {
+  const items = run?.items ?? []
+  const scenarioIds = [...new Set(items.map(item => item.scenarioId))]
+  const repeats = Math.max(0, ...items.map(item => item.repeat).filter(Number.isSafeInteger))
+  return { scenarioIds, repeats }
+}
+
+export function runTime(run) {
+  if (!run?.createdAt) return ''
+  return new Date(run.createdAt).toLocaleString('ko-KR', {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
   })
-  return `${date} · ${MODES[run.mode]} · ${STATUS[run.status]} · ${run.runId.slice(0, 8)}`
+}
+
+export function runShortId(run) {
+  return run.legacyId && run.legacyId !== run.runId ? run.legacyId : run.runId.slice(0, 8)
+}
+
+export function runScope(run) {
+  const { scenarioIds, repeats } = runSettings(run)
+  return scenarioIds.length && repeats ? `예시 ${scenarioIds.length}개×${repeats}회` : ''
+}
+
+// 좁은 선택 상자에서도 같은 버전의 실행을 구별하도록 버전·시각·ID를 앞에 둡니다.
+export function runName(run) {
+  return [version(run), runTime(run), runShortId(run), MODES[run.mode], STATUS[run.status], runScope(run)]
+    .filter(Boolean).join(' · ')
+}
+
+function sign(value) {
+  if (value > 0) return '+'
+  return value < 0 ? '−' : ''
+}
+
+// 후보에서 기준을 뺀 차이입니다. 한쪽이라도 측정하지 못했으면 차이도 측정하지 않습니다.
+export function formatDifference(kind, previous, current, unit) {
+  if (!Number.isFinite(previous) || !Number.isFinite(current)) return '측정 불가'
+  if (kind === 'points') {
+    const value = Number(((current - previous) * 100).toFixed(2))
+    return `${sign(value)}${Math.abs(value)}%p`
+  }
+  if (kind === 'amount') {
+    const value = Number((current - previous).toFixed(8))
+    return `${sign(value)}${amount(Math.abs(value), unit)}`
+  }
+  if (kind === 'duration') {
+    const value = current - previous
+    return `${sign(value)}${duration(Math.abs(value))}`
+  }
+  const value = Number((current - previous).toFixed(4))
+  return `${sign(value)}${Math.abs(value)}`
 }
 
 export function traceLink(url) {
@@ -64,4 +132,23 @@ export function traceLink(url) {
     return url
   }
   return null
+}
+
+// 중단 전에 호출을 시작한 항목은 같은 상태라도 추적 ID가 있습니다.
+export function isSkipped(item) {
+  return item.status === 'STOPPED' && !item.traceId
+}
+
+export function progress(items) {
+  const counts = { COMPLETED: 0, FAILED: 0, UNCERTAIN: 0, STOPPED: 0, RUNNING: 0, PENDING: 0, skipped: 0 }
+  for (const item of items) {
+    if (isSkipped(item)) counts.skipped++
+    else counts[item.status]++
+  }
+  return { ...counts, executed: items.length - counts.skipped - counts.PENDING }
+}
+
+// 처음 고를 기준 실행입니다. 서버의 최신순을 그대로 믿고 첫 실제 모델 실행을, 없으면 가장 최근 기록을 고릅니다.
+export function initialRun(runs) {
+  return runs.find(run => run.mode === 'LIVE') ?? runs[0] ?? null
 }

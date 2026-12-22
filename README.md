@@ -79,14 +79,31 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 
 카카오 로그인을 사용하려면 [백엔드의 카카오 설정](../backend/README.md#카카오-설정)에 따라 `local,kakao` 프로필과 카카오 앱 키를 사용합니다. 카카오 앱에는 브라우저에서 여는 프런트 주소에 `/login/oauth2/code/kakao`를 붙인 URI를 등록합니다. 화면 설계는 [와이어프레임 v2](../plan/docs/deliverables/wireframes/wireframe-v2.html), 상세 요청·응답은 [프로젝트 명세](../plan/README.md)를 참고합니다.
 
-## 빌드와 배포
+## 개발자 벤치마크
 
-벤치마크는 `/api/v1/benchmarks/catalog`와 `/api/v1/benchmarks/runs`를 조회합니다.
-고정 응답이 기본이며 실모델은 예상 비용을 확인하고 실행한 경우에만 접수합니다.
-접수 여부가 불분명하면 같은 요청 ID로 다시 확인하세요. 실행 내역은 서버에서 복원하며
-목록·상세·CSV 조회로 새 평가를 시작하지 않습니다. 평가 API와 CSV의 최종 권한 검사는 서버가 수행합니다.
+**내 보드 → 벤치마크**에서 개발용 합성 예시를 선택합니다. 처음에는 고정 응답으로 무료 점검을 실행하세요.
+실행 내역·상세·CSV 조회와 두 실행 비교는 모델을 호출하지 않습니다. 권한 검사는 서버에서도 수행합니다.
+버전별 요청 형식이 바뀌었으므로 백엔드를 먼저 적용한 뒤 프런트엔드를 갱신합니다. 교체 사이에는 새 평가를 시작하지 마세요.
+
+### 서버에 설정할 값
+
+- 키는 백엔드에만 둡니다. `LANGFUSE_BASE_URL`을 프로젝트 리전에 맞추고 `LANGFUSE_PUBLIC_KEY`와 `LANGFUSE_SECRET_KEY`를 설정합니다. 둘 중 하나라도 없으면 버전 조회 및 추적 전송이 꺼집니다.
+- `LANGFUSE_PROMPT_NAME` 기본값은 용도를 나타내는 `itinerary-conditions`입니다. Langfuse에서 같은 이름의 **Text** 프롬프트를 만들고 `Backend/src/main/resources/prompts/interpret-v1.txt`를 그대로 등록합니다. `{{TIME_WINDOWS}}`만 변수로 사용하고 응답 스키마는 서버에 둡니다. 예시 ID·정답·채점 메모나 회원 데이터를 넣지 마세요.
+- 일반 서비스에 적용할 버전에 `production` 라벨을 붙입니다. 검토할 버전은 `candidate`로 표시할 수 있습니다. 개발자 평가는 두 라벨을 옮기지 않고도 같은 이름의 과거 버전까지 선택할 수 있습니다. 운영본 조회 부담을 줄이면서 변경 확인을 오래 기다리지 않도록 `LANGFUSE_PROMPT_CACHE_SECONDS` 기본값은 60초입니다. `LANGFUSE_PROMPT_TIMEOUT_MS` 기본값은 2000ms입니다.
+- 실모델은 `AI_PAID_CALLS_ENABLED=true`인 환경에서만 사용합니다. `AI_PROVIDER=GMS`에는 `GMS_API_KEY`·`GMS_BUDGET_CREDITS`, `AI_PROVIDER=OPENAI`에는 `OPENAI_API_KEY`·`AI_BUDGET_USD`가 필요합니다. 무료 점검이나 로컬 회귀 테스트에 실키를 넣지 않습니다.
+
+### 두 버전 비교와 운영 라벨 변경
+
+1. **실모델**에서 기준으로 삼을 버전을 선택합니다. 전체 번호가 최신순으로 보이고 `production`과 `candidate`가 붙은 번호에는 각각 운영·후보가 표시됩니다. 두 사람이 정답을 검토한 개발용 예시와 반복 횟수(1~10회)를 고르고, 제공자·남은 예산·예상 비용을 확인한 뒤 동의하고 실행합니다. 실행 중에는 새 요청을 막습니다. 응답이 끊기면 같은 탭에서 **실행 내역 조회**로 접수한 ID부터 확인합니다.
+2. 같은 예시·반복 횟수로 비교할 다른 버전을 별도 실행합니다. `GET /api/v1/benchmarks/catalog`에서 전체 번호 `promptVersions`와 라벨별 번호 `productionVersion`, `candidateVersion`을 읽습니다. 전체 목록을 제공하지 않는 이전 서버에서는 확인된 라벨의 번호만 보입니다. `POST /api/v1/benchmarks/runs`에 매번 다른 `requestId`, `scenarioIds`, `repeats`, `mode`, `provider`, `estimatedCost`와 실모델용 `promptVersion` 하나를 보냅니다.
+3. **기준 실행**과 **후보 실행**을 고릅니다. 같은 예시 ID·반복 번호에서 양쪽이 완료된 쌍만 집계합니다. 입력·정답·모델·설정·검증기·솔버·채점 기준이 다르면 차이를 안내합니다. 고정 응답·저장 응답 재생·버전 기록 없는 과거 실행은 개선 폭 계산에서 제외합니다.
+4. **예시별 결과 → 상세**에서 원문·누락·잘못 추가한 조건·반복 차이·방문 일정과 각 호출을 확인합니다. 전달된 조건 충족률은 솔버가 받은 조건, 정답 기준 일정 반영률은 원래 정답을 분모로 사용합니다. **실행 ID와 설정**, **호출 ID와 해시**를 펼쳐 각 CSV의 실행 ID·추적 ID·비용·프롬프트 해시와 대조하세요. 서버가 링크를 제공하면 **Langfuse 기록**에서 해당 호출을 엽니다.
+5. 두 사람이 여러 예시의 개선과 새 오류, 필수 제약 위반 및 실패·비용을 검토합니다. 채택이 확정되면 담당자가 Langfuse에서 직접 `production`을 옮기고 캐시 만료 후 새 분석의 버전·해시를 확인합니다. 복구할 때는 직전 버전에 `production`을 다시 붙여 같은 절차로 확인합니다. 화면은 라벨을 자동 변경하지 않습니다.
+
+## 테스트·빌드와 배포
 
 ```powershell
+node --test
 npm run build
 npm run preview
 ```
