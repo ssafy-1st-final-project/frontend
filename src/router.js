@@ -23,6 +23,10 @@ const router = createRouter({
       meta: { title: '보드 초대' },
     },
     { path: '/boards', name: 'boards', component: BoardsView, meta: { title: '내 보드', requiresAccount: true } },
+    {
+      path: '/benchmarks', name: 'benchmarks', component: () => import('./views/BenchmarksView.vue'),
+      meta: { title: '벤치마크', requiresAccount: true, requiresDeveloper: true },
+    },
     { path: '/boards/new', name: 'board-create', component: BoardCreateView, meta: { title: '새 여행 보드', requiresAccount: true } },
     {
       path: '/boards/:boardId(\\d+)', name: 'board-detail', component: BoardDetailView, props: true,
@@ -62,6 +66,7 @@ router.beforeEach(async (to, from) => {
   }
   if (account.onboarded && !requiresAccount) return afterLoginRoute()
   if (!account.onboarded) return { name: 'login' }
+  if (to.meta.requiresDeveloper && account.developer !== true) return { name: 'boards' }
 })
 
 router.afterEach((to, _from, failure) => {

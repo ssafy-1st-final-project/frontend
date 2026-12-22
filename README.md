@@ -49,6 +49,7 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 | `/onboarding` | 처음 카카오로 로그인한 사용자가 보드에 표시할 닉네임을 확인합니다. |
 | `/signup` | 아이디, 비밀번호, 닉네임을 검증해 가입을 요청합니다. 가입 성공 후 로그인 화면으로 돌아옵니다. |
 | `/boards` | 로그인한 계정의 닉네임과 보드 목록을 표시합니다. 미인증 사용자는 로그인으로 이동합니다. |
+| `/benchmarks` | 서버가 `/me`에서 `developer: true`를 반환한 회원만 내 보드에서 평가를 열 수 있습니다. 일반 회원은 내 보드로 돌아갑니다. |
 | `/boards/new` | 새 여행 보드를 저장한 뒤 상세 화면을 엽니다. 보드 멤버는 상세 화면의 `초대`에서 링크를 복사할 수 있습니다. |
 | `/invites/:inviteToken` | 보드 이름·여행 기간·만든 사람을 확인하고 보드에 입장합니다. 같은 탭에서 일반 가입·로그인이나 카카오 첫 닉네임 확인을 마치면 초대로 돌아옵니다. |
 | `/boards/:boardId` | 보드 멤버가 카드에 이미지와 정보를 추가하고, 카드 본문을 더블클릭하거나 `수정`을 눌러 편집합니다. 캔버스에서 카드를 끌어다 놓으면 위치를 저장합니다. |
@@ -80,6 +81,11 @@ API_PROXY_TARGET=http://127.0.0.1:8081
 
 ## 빌드와 배포
 
+벤치마크는 `/api/v1/benchmarks/catalog`와 `/api/v1/benchmarks/runs`를 조회합니다.
+고정 응답이 기본이며 실모델은 예상 비용을 확인하고 실행한 경우에만 접수합니다.
+접수 여부가 불분명하면 같은 요청 ID로 다시 확인하세요. 실행 내역은 서버에서 복원하며
+목록·상세·CSV 조회로 새 평가를 시작하지 않습니다. 평가 API와 CSV의 최종 권한 검사는 서버가 수행합니다.
+
 ```powershell
 npm run build
 npm run preview
@@ -89,4 +95,5 @@ npm run preview
 
 배포 서버는 같은 출처의 `/api`, `/oauth2/authorization/kakao`, `/login/oauth2/code/kakao`를 백엔드로 전달합니다.
 `/ws`는 브라우저가 보낸 `Host`와 `Origin`을 유지한 채 WebSocket 업그레이드를 전달합니다.
+개발자 화면 `/benchmarks`도 새로고침 시 앱의 `index.html`을 제공합니다.
 카카오 인증에서는 브라우저가 사용하는 공개 출처로 콜백 URI를 만들 수 있어야 합니다. `/login`, `/onboarding`, `/signup`, `/boards`, `/boards/new`, `/boards/:boardId`, `/invites/:inviteToken`, `/profile`에는 앱의 `index.html`을 제공합니다.
