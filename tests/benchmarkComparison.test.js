@@ -10,11 +10,12 @@ const run = {
   methodHash: 'method', standardsHash: 'standards', promptName: 'itinerary-conditions',
   promptHash: 'hash1', promptSource: 'LANGFUSE', promptVersion: 1, runId: 'base',
   items: ['dev01', 'dev02'].flatMap(scenarioId => [1, 2].map(repeat => ({
-    scenarioId, repeat, inputHash: scenarioId, answerHash: 'answer', status: 'COMPLETED', model: 'mock',
+    scenarioId, repeat, promptHash: 'hash1', inputHash: scenarioId, answerHash: 'answer', status: 'COMPLETED', model: 'mock',
   }))),
 }
 const candidate = {
-  ...run, runId: 'candidate', promptVersion: 2, promptHash: 'hash2', items: run.items.toReversed(),
+  ...run, runId: 'candidate', promptVersion: 2, promptHash: 'hash2',
+  items: run.items.toReversed().map(item => ({ ...item, promptHash: 'hash2' })),
 }
 
 test('응답 순서에 상관없이 같은 예시 ID와 반복 번호를 연결하고 한쪽이 실패한 쌍만 제외한다', () => {
@@ -44,6 +45,7 @@ test('버전·출처·모델 설정·입력·정답·검증기·솔버·채점 �
     [changed({ items: candidate.items.slice(1) }), '반복 횟수'], [alteredItem({ scenarioId: 'dev03' }), '예시'],
     [alteredItem({ model: 'other' }), '실행 모델'], [alteredItem({ repeat: 1 }), '중복'],
     [alteredItem({ promptHash: 'different' }), '프롬프트 해시'],
+    [alteredItem({ promptHash: null }), '프롬프트 해시 누락'],
     [alteredItem({ inputHash: 'other' }), '입력'], [alteredItem({ answerHash: null }), '정답'],
     [changed({ items: candidate.items.map(item => ({ ...item, status: 'FAILED' })) }), '완료한 항목 없음'],
   ]

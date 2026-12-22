@@ -25,6 +25,9 @@ export function compareRuns(base, candidate) {
     reasons.add('Langfuse 버전 확인 불가')
   }
   if (reasons.size) return { reasons: [...reasons], pairs: [] }
+  if (runs.some(run => run.items.some(item => item.status === 'COMPLETED' && !item.promptHash))) {
+    reasons.add('완료한 호출의 프롬프트 해시 누락')
+  }
   if (runs.some(run => run.items.some(item => item.promptHash && item.promptHash !== run.promptHash))) {
     reasons.add('실행과 호출의 프롬프트 해시 다름')
   }
