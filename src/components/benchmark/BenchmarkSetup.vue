@@ -1,7 +1,7 @@
 <script setup>
-// 합성 DEV 목록에서 실행 범위와 예상 비용을 확인한 뒤 한 번만 제출합니다.
+// 버전 한 개와 같은 횟수로 반복할 개발용 예시를 선택합니다.
 import { computed, ref, watch } from 'vue'
-import { METHODS, amount, estimate } from '../../utils/benchmark'
+import { amount, estimate } from '../../utils/benchmark'
 
 const props = defineProps({
   catalog: { type: Object, required: true },
@@ -11,32 +11,47 @@ const props = defineProps({
 const emit = defineEmits(['start'])
 const mode = ref('FIXED')
 const scenarioIds = ref(props.catalog.scenarios.slice(0, 1).map(item => item.id))
-const methods = ref([...props.catalog.methods])
+const promptVersion = ref(null)
+const repeats = ref(1)
 const confirmed = ref(false)
-const count = computed(() => methods.value.length * scenarioIds.value.length)
-const estimatedCost = computed(() => estimate(props.catalog, mode.value, scenarioIds.value.length, methods.value))
-const paid = computed(() => estimatedCost.value > 0)
+
+const live = computed(() => mode.value === 'LIVE')
+const versions = computed(() => {
+  const { productionVersion, candidateVersion } = props.catalog
+  if (productionVersion && productionVersion === candidateVersion) {
+    return [{ id: productionVersion, name: '운영 · 후보' }]
+  }
+  return [{ id: productionVersion, name: '운영' }, { id: candidateVersion, name: '후보' }]
+    .filter(item => item.id)
+})
+const count = computed(() => scenarioIds.value.length * repeats.value)
+const estimatedCost = computed(() => estimate(props.catalog, mode.value, scenarioIds.value.length, repeats.value))
 const blocked = computed(() => {
-  if (!count.value) return '시나리오와 방식을 하나 이상 선택하세요.'
-  if (!Number.isFinite(estimatedCost.value)) return '예상 비용을 확인할 수 없어요. 새로고침해 주세요.'
-  if (!paid.value) return ''
+  if (!scenarioIds.value.length) return '예시를 하나 이상 선택하세요.'
+  if (!live.value) return ''
+  if (!versions.value.length) return 'Langfuse에서 운영·후보 버전을 확인할 수 없어요.'
   if (!props.catalog.liveEnabled) return '유료 호출이 꺼져 있거나 제공자 키가 없어요.'
+  if (!Number.isFinite(estimatedCost.value) || !Number.isFinite(props.catalog.remaining)) {
+    return '비용을 확인할 수 없어요. 새로고침해 주세요.'
+  }
   if (estimatedCost.value > props.catalog.remaining) return '예상 비용이 남은 예산을 초과해요.'
+  if (!promptVersion.value) return '실행할 버전을 하나 선택하세요.'
   return ''
 })
-const canSubmit = computed(() => !props.busy && !blocked.value && (!paid.value || confirmed.value))
+const canSubmit = computed(() => !props.busy && !blocked.value && (!live.value || confirmed.value))
 
 function toggleScenarios() {
   scenarioIds.value = scenarioIds.value.length === props.catalog.scenarios.length
     ? [] : props.catalog.scenarios.map(item => item.id)
 }
 
-// 접수 시점에 동의한 비용과 제공자를 서버가 다시 검사합니다.
+// 고정 응답에 실제 Langfuse 버전을 붙이지 않습니다.
 function submit() {
   if (!canSubmit.value) return
   emit('start', {
     mode: mode.value,
-    methods: [...methods.value],
+    ...(live.value && { promptVersion: promptVersion.value }),
+    repeats: repeats.value,
     provider: props.catalog.provider,
     estimatedCost: estimatedCost.value,
     scenarioIds: [...scenarioIds.value],
@@ -44,56 +59,63 @@ function submit() {
   confirmed.value = false
 }
 
-watch([scenarioIds, methods, mode, () => props.catalog], () => { confirmed.value = false })
+watch([scenarioIds, repeats, mode, promptVersion, () => props.catalog], () => { confirmed.value = false })
+watch(versions, () => {
+  if (!versions.value.some(item => item.id === promptVersion.value)) promptVersion.value = null
+})
 </script>
 
 <template>
   <form @submit.prevent="submit">
-    <h2>새 실행</h2>
+    <h2>새 평가</h2>
     <fieldset :disabled="busy">
-      <legend>응답 방식</legend>
+      <legend class="visually-hidden">응답 방식</legend>
       <div class="modes">
         <label><input v-model="mode" type="radio" value="FIXED">고정 응답</label>
         <label><input v-model="mode" type="radio" value="LIVE">실모델</label>
       </div>
+      <label v-if="live" class="line">
+        프롬프트
+        <select v-model="promptVersion" :disabled="!versions.length">
+          <option :value="null">{{ versions.length ? '버전 선택' : '버전 없음' }}</option>
+          <option v-for="item in versions" :key="item.id" :value="item.id">{{ item.name }} v{{ item.id }}</option>
+        </select>
+      </label>
+      <p v-if="live" class="help">{{ catalog.promptName }}</p>
       <div class="line">
-        <strong>DEV 시나리오 {{ scenarioIds.length }}/{{ catalog.scenarios.length }}</strong>
+        <strong>개발용 예시 {{ scenarioIds.length }}/{{ catalog.scenarios.length }}</strong>
         <button type="button" @click="toggleScenarios">
           {{ scenarioIds.length === catalog.scenarios.length ? '전체 해제' : '전체 선택' }}
         </button>
       </div>
-      <div class="scenarios" role="group" aria-label="DEV 시나리오">
+      <div class="scenarios" role="group" aria-label="개발용 예시">
         <label v-for="item in catalog.scenarios" :key="item.id">
           <input v-model="scenarioIds" type="checkbox" :value="item.id">
           <span>{{ item.id }}</span> {{ item.title }}
         </label>
       </div>
-      <div class="line">
-        <strong>비교 방식 {{ methods.length }}/{{ catalog.methods.length }}</strong>
-        <button type="button" @click="methods = methods.length === catalog.methods.length ? [] : [...catalog.methods]">
-          {{ methods.length === catalog.methods.length ? '방식 전체 해제' : '방식 전체 선택' }}
-        </button>
-      </div>
-      <div class="methods" role="group" aria-label="비교 방식">
-        <label v-for="method in catalog.methods" :key="method">
-          <input v-model="methods" type="checkbox" :value="method">
-          <span>{{ method }}</span> {{ METHODS[method] }}
-        </label>
-      </div>
+      <label class="line">
+        예시별 반복
+        <select v-model="repeats">
+          <option v-for="n in 10" :key="n" :value="n">{{ n }}회</option>
+        </select>
+      </label>
     </fieldset>
     <div class="budget">
-      <strong>{{ catalog.provider }} · {{ catalog.model }}</strong>
-      <p>남은 예산 {{ amount(catalog.remaining, catalog.unit) }}</p>
-      <p>예상 비용 <b>{{ amount(estimatedCost, catalog.unit) }}</b></p>
-      <p v-if="blocked" class="form-error" role="status">{{ blocked }}</p>
-      <label v-else-if="paid">
+      <template v-if="live">
+        <strong>{{ catalog.provider }} · {{ catalog.model }}</strong>
+        <p>남은 예산 {{ amount(catalog.remaining, catalog.unit) }}</p>
+        <p>예상 비용 <b>{{ amount(estimatedCost, catalog.unit) }}</b></p>
+      </template>
+      <p v-if="blocked" role="status">{{ blocked }}</p>
+      <label v-else-if="live">
         <input v-model="confirmed" type="checkbox" :disabled="busy">
-        실제 사용량에 따른 비용 발생에 동의합니다.
+        두 사람이 정답을 검토했으며 실제 사용량에 따른 비용 발생에 동의합니다.
       </label>
-      <p v-else class="help">외부 모델 호출 없이 실행합니다.</p>
+      <p v-else>모델 호출 없이 무료로 점검합니다. 성능 비교에는 포함되지 않습니다.</p>
     </div>
     <button type="submit" class="button primary" :disabled="!canSubmit">
-      {{ submitting ? '접수 중…' : `${count}개 조합 실행` }}
+      {{ submitting ? '접수 중…' : `${count}건 ${live ? '유료 평가' : '무료 점검'} 실행` }}
     </button>
   </form>
 </template>
@@ -102,14 +124,17 @@ watch([scenarioIds, methods, mode, () => props.catalog], () => { confirmed.value
 form { display: grid; gap: 14px; min-width: 0; }
 h2 { font-size: 19px; }
 fieldset { display: grid; min-width: 0; margin: 0; padding: 0; border: none; }
-legend { padding: 0 0 6px; font-weight: 700; }
-label { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 5px 0; cursor: pointer; }
+label { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 5px 0; cursor: pointer; }
 input { margin: 0; flex: none; accent-color: var(--basalt); width: 16px; height: 16px; }
-.modes, .methods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 6px; }
+select {
+  border: 1px solid var(--line); border-radius: 8px; min-width: 104px; padding: 5px 8px;
+  color: inherit; font: inherit; background: var(--paper);
+}
+.modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 6px; }
 .modes label { justify-content: center; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; }
 .modes label:has(:checked) { border-color: var(--basalt); background: var(--sky); font-weight: 700; }
 span { flex: none; font-weight: 700; }
-.line { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; }
+.line { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; padding: 0; font-weight: 700; }
 .line button { border: 0; background: none; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .scenarios { max-height: clamp(110px, 17vh, 230px); overflow: auto; border-block: 1px solid var(--line); }
 .scenarios label { padding: 7px 3px; overflow-wrap: anywhere; }

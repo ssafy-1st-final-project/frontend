@@ -15,6 +15,7 @@ const runs = shallowRef([])
 const selectedId = ref('')
 const comparisonId = ref('')
 const loading = ref(true)
+const catalogLoading = ref(false)
 const submitting = ref(false)
 const catalogError = ref('')
 const historyError = ref('')
@@ -25,11 +26,14 @@ const PENDING_KEY = 'benchmark.pending'
 const pending = shallowRef(null)
 let pollTimer
 let revision = 0
+let catalogRevision = 0
 
 const selected = computed(() => runs.value.find(run => run.runId === selectedId.value))
 const comparison = computed(() => runs.value.find(run => run.runId === comparisonId.value))
-const active = computed(() => runs.value.find(isRunning))
-const busy = computed(() => submitting.value || Boolean(active.value) || loading.value || Boolean(pending.value))
+// 이전 실행기의 미완료 보관본은 새 서버에서 갱신하거나 재개하지 않습니다.
+const active = computed(() => runs.value.find(run => run.settingsHash && isRunning(run)))
+const busy = computed(() => submitting.value || Boolean(active.value) || loading.value
+  || catalogLoading.value || Boolean(pending.value))
 
 // 권한이 회수된 경우 이전 조회 정보도 화면에 두지 않습니다.
 function handleAccess(error) {
@@ -62,14 +66,18 @@ function showActive() {
 }
 
 async function loadCatalog() {
+  const current = ++catalogRevision
+  catalogLoading.value = true
   catalogError.value = ''
   try {
     const response = await requestCatalog(signal)
-    if (!signal.aborted) catalog.value = response
+    if (!signal.aborted && current === catalogRevision) catalog.value = response
   } catch (error) {
-    if (handleAccess(error)) return
+    if (current !== catalogRevision || handleAccess(error)) return
     catalog.value = null
     catalogError.value = requestMessage(error)
+  } finally {
+    if (current === catalogRevision) catalogLoading.value = false
   }
 }
 
@@ -103,9 +111,11 @@ async function loadHistory() {
     runs.value = history.items
     if (pending.value && runs.value.some(run => run.runId === pending.value)) {
       selectedId.value = pending.value
+      comparisonId.value = ''
       clearPending()
     } else if (!selected.value) {
       selectedId.value = active.value?.runId ?? runs.value[0]?.runId ?? ''
+      comparisonId.value = ''
     }
     schedulePoll()
   } catch (error) {
@@ -162,21 +172,21 @@ onBeforeUnmount(() => {
     <RouterLink class="account-link" :to="{ name: 'boards' }">내 보드</RouterLink>
   </header>
   <main>
-    <h1>벤치마크</h1>
-    <p class="context">제주 합성 시나리오로 정리와 일정 방식을 비교합니다. 정답과 프롬프트는 검수 전 초안입니다.</p>
+    <h1>조건 해석 프롬프트 비교</h1>
+    <p class="context">같은 제주 여행 예시로 두 버전을 따로 실행하고, 메모의 조건이 일정에 얼마나 반영됐는지 확인하세요.</p>
     <div class="workspace">
       <aside>
-        <template v-if="catalogError">
-          <p class="form-error" role="alert">{{ catalogError }}</p>
-          <button type="button" class="button" @click="loadCatalog">설정 다시 조회</button>
-        </template>
-        <template v-else-if="pending && !submitting">
+        <template v-if="pending && !submitting">
           <h2>접수 확인 중</h2>
           <p>이 실행 ID가 저장됐는지 실행 내역을 다시 조회하세요.</p>
           <p>{{ pending }}</p>
           <button type="button" class="button" :disabled="loading" @click="loadHistory">실행 내역 조회</button>
           <button type="button" class="button quiet" :disabled="loading || !!historyError"
                   @click="clearPending">확인을 마치고 새 실행 준비</button>
+        </template>
+        <template v-else-if="catalogError">
+          <p class="form-error" role="alert">{{ catalogError }}</p>
+          <button type="button" class="button" @click="loadCatalog">설정 다시 조회</button>
         </template>
         <BenchmarkSetup v-else-if="catalog" :catalog="catalog" :busy="busy || !!historyError"
                         :submitting="submitting" @start="submit" />
@@ -185,12 +195,13 @@ onBeforeUnmount(() => {
       </aside>
       <section class="history" aria-label="실행 내역">
         <div class="controls">
-          <label>실행 내역
+          <label>기준 실행
             <select v-model="selectedId" :disabled="!runs.length" @change="comparisonId = ''">
+              <option v-if="!runs.length" value="">실행 내역 없음</option>
               <option v-for="run in runs" :key="run.runId" :value="run.runId">{{ runName(run) }}</option>
             </select>
           </label>
-          <label>비교할 실행
+          <label>후보 실행
             <select v-model="comparisonId" :disabled="runs.length < 2">
               <option value="">선택 안 함</option>
               <option v-for="run in runs.filter(item => item !== selected)" :key="run.runId" :value="run.runId">
@@ -198,7 +209,8 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <button type="button" class="button" :disabled="loading || submitting" @click="loadHistory">새로고침</button>
+          <button type="button" class="button" :disabled="loading || catalogLoading || submitting"
+                  @click="loadHistory(); loadCatalog()">새로고침</button>
         </div>
         <p v-if="historyError" class="form-error" role="alert">{{ historyError }} 실행 내역을 새로고침하세요.</p>
         <p v-if="loading" role="status">실행 내역을 불러오는 중…</p>
@@ -206,7 +218,7 @@ onBeforeUnmount(() => {
                 @click="showActive">
           진행 중인 실행으로 돌아가기
         </button>
-        <BenchmarkResults v-if="selected" :key="selected.runId" :run="selected" :comparison="comparison" />
+        <BenchmarkResults v-if="selected" :key="selected.runId + comparisonId" :run="selected" :comparison="comparison" />
         <div v-else-if="!loading && !historyError" class="empty">
           <h2>아직 실행한 평가가 없어요</h2>
           <p>고정 응답으로 먼저 시도해 보세요. 실행 결과는 여기에 저장됩니다.</p>
@@ -220,13 +232,13 @@ onBeforeUnmount(() => {
 main { width: min(1450px, 100%); padding: 8px 28px 32px; margin-inline: auto; }
 h1 { font-size: 27px; }
 .context { margin: 3px 0 18px; color: var(--muted); }
-.workspace { display: grid; grid-template-columns: 350px minmax(0, 1fr); align-items: start; gap: 16px; }
+.workspace { display: grid; grid-template-columns: 320px minmax(0, 1fr); align-items: start; gap: 16px; }
 aside, .history { min-width: 0; padding: 20px; background: var(--paper); border-radius: 16px; overflow-wrap: anywhere; }
 aside > p { margin: 8px 0; }
 .controls { display: flex; align-items: end; gap: 12px; margin-bottom: 20px; }
 .controls label { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
 select {
-  width: 100%; min-height: 36px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
+  width: 100%; min-width: 0; min-height: 36px; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
   color: inherit; background: white; font: inherit; font-weight: 500;
 }
 .empty { padding: 80px 16px; text-align: center; border-top: 1px solid var(--line); }

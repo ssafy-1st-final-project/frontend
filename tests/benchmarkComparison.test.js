@@ -43,6 +43,7 @@ test('버전·출처·모델 설정·입력·정답·검증기·솔버·채점 �
     [changed({ methodHash: null }), '평가 코드'], [changed({ scorerHash: 'different' }), '채점 코드'],
     [changed({ items: candidate.items.slice(1) }), '반복 횟수'], [alteredItem({ scenarioId: 'dev03' }), '예시'],
     [alteredItem({ model: 'other' }), '실행 모델'], [alteredItem({ repeat: 1 }), '중복'],
+    [alteredItem({ promptHash: 'different' }), '프롬프트 해시'],
     [alteredItem({ inputHash: 'other' }), '입력'], [alteredItem({ answerHash: null }), '정답'],
     [changed({ items: candidate.items.map(item => ({ ...item, status: 'FAILED' })) }), '완료한 항목 없음'],
   ]

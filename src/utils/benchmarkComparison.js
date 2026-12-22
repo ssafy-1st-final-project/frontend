@@ -25,6 +25,9 @@ export function compareRuns(base, candidate) {
     reasons.add('Langfuse 버전 확인 불가')
   }
   if (reasons.size) return { reasons: [...reasons], pairs: [] }
+  if (runs.some(run => run.items.some(item => item.promptHash && item.promptHash !== run.promptHash))) {
+    reasons.add('실행과 호출의 프롬프트 해시 다름')
+  }
   for (const [field, label] of Object.entries(CONTROLS)) {
     if (!base[field] || !candidate[field]) reasons.add(`${label} 기록 없음`)
     else if (base[field] !== candidate[field]) reasons.add(`${label} 다름`)
