@@ -8,7 +8,10 @@ import BoardDateRange from '../components/BoardDateRange.vue'
 import BoardLodgingPicker from '../components/BoardLodgingPicker.vue'
 import { useSession } from '../stores/session'
 
-const MINUTES_PER_DAY = 1440
+const MINUTES_PER_STEP = 30
+const LAST_SLOT = 24 * 60 / MINUTES_PER_STEP
+// 마지막 눈금은 다음 날 00:00 대신 같은 날의 마지막 분입니다.
+const timeOptions = [...Array.from({ length: LAST_SLOT }, (_, slot) => toTime(slot * MINUTES_PER_STEP)), '23:59']
 const TRIP_FIELDS = ['title', 'startDate', 'endDate', 'dayStart', 'dayEnd', 'lodgingPlaceId']
 const router = useRouter()
 const session = useSession()
@@ -53,8 +56,8 @@ const durationLabel = computed(() => {
 })
 // 활동 시간 막대에 표시할 시작·종료 위치를 하루 대비 비율로 계산합니다.
 const timeTrack = computed(() => ({
-  '--from': `${toMinutes(dayStart.value) / MINUTES_PER_DAY * 100}%`,
-  '--to': `${toMinutes(dayEnd.value) / MINUTES_PER_DAY * 100}%`,
+  '--from': `${timeOptions.indexOf(dayStart.value) / LAST_SLOT * 100}%`,
+  '--to': `${timeOptions.indexOf(dayEnd.value) / LAST_SLOT * 100}%`,
 }))
 
 // 입력이 바뀌면 이전 요청에 대한 오류를 지우고 현재 값으로 다시 검사합니다.
@@ -176,23 +179,25 @@ async function submit() {
           <fieldset class="time-field">
             <legend>하루 활동 시간 <span class="required" aria-hidden="true">*</span></legend>
             <div class="time-controls">
-              <input
+              <select
                 v-model="dayStart"
-                type="time"
                 aria-label="활동 시작 시간"
                 required
                 :aria-invalid="invalidStartTime"
                 :aria-describedby="timeError ? 'board-time-error' : undefined"
               >
+                <option v-for="time in timeOptions" :key="time">{{ time }}</option>
+              </select>
               <span>부터</span>
-              <input
+              <select
                 v-model="dayEnd"
-                type="time"
                 aria-label="활동 종료 시간"
                 required
                 :aria-invalid="Boolean(timeError && !invalidStartTime)"
                 :aria-describedby="timeError ? 'board-time-error' : undefined"
               >
+                <option v-for="time in timeOptions" :key="time">{{ time }}</option>
+              </select>
               <span>까지<span v-if="durationMinutes > 0">, {{ durationLabel }}</span></span>
             </div>
             <div class="time-track" :style="timeTrack">
@@ -202,26 +207,30 @@ async function submit() {
                 class="time-range"
                 type="range"
                 min="0"
-                :max="MINUTES_PER_DAY - 1"
-                :value="toMinutes(dayStart)"
+                :max="LAST_SLOT"
+                :value="timeOptions.indexOf(dayStart)"
                 aria-label="활동 시작 시간 조정"
                 :aria-valuetext="dayStart"
-                @input="dayStart = toTime($event.target.valueAsNumber)"
+                @input="dayStart = timeOptions[$event.target.valueAsNumber]"
               >
               <input
                 class="time-range"
                 type="range"
                 min="0"
-                :max="MINUTES_PER_DAY - 1"
-                :value="toMinutes(dayEnd)"
+                :max="LAST_SLOT"
+                :value="timeOptions.indexOf(dayEnd)"
                 aria-label="활동 종료 시간 조정"
                 :aria-valuetext="dayEnd"
-                @input="dayEnd = toTime($event.target.valueAsNumber)"
+                @input="dayEnd = timeOptions[$event.target.valueAsNumber]"
               >
             </div>
-            <div class="time-ticks" aria-hidden="true"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div>
+            <div class="time-ticks" aria-hidden="true">
+              <span>0시</span>
+              <span v-for="hour in [6, 12, 18]" :key="hour" class="time-tick" :style="{ left: `${hour / 24 * 100}%` }">{{ hour }}시</span>
+              <span>{{ timeOptions[LAST_SLOT] }}</span>
+            </div>
             <p v-if="timeError" id="board-time-error" class="form-error" role="alert">{{ timeError }}</p>
-            <p class="help time-help">이 시간 안에서 일정을 계획합니다. 일출을 보려면 시작 시간을 앞당기세요.</p>
+            <p v-else class="help time-help">이 시간 안에서 일정을 계획합니다. 일출을 보려면 시작 시간을 앞당기세요.</p>
           </fieldset>
 
           <div :data-lodging-invalid="lodgingError ? true : undefined">
@@ -259,9 +268,9 @@ async function submit() {
 .time-field { min-width: 0; margin: 0; padding: 0; border: 0; }
 .time-field legend { float: left; padding: 4px 0; font-size: 13px; font-weight: 800; }
 .required { color: var(--error); }
-.time-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; color: var(--muted); font-size: 12px; }
-.time-controls input { min-width: 0; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--basalt); font-size: 13px; font-weight: 700; }
-.time-controls input[aria-invalid='true'] { border-color: var(--error); }
+.time-controls { display: grid; grid-template-columns: max-content max-content max-content 9em; white-space: nowrap; font-variant-numeric: tabular-nums; align-items: center; justify-content: flex-end; gap: 4px; color: var(--muted); font-size: 12px; }
+.time-controls select { min-width: 0; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--basalt); font-size: 13px; font-weight: 700; }
+.time-controls select[aria-invalid='true'] { border-color: var(--error); }
 .time-track { position: relative; clear: both; height: 34px; margin: 5px 8px 0; }
 .track-background, .track-active { position: absolute; top: 10px; height: 14px; border-radius: 7px; }
 .track-background { inset-inline: 0; background: repeating-linear-gradient(135deg, #efe4dd 0 4px, #f7f0eb 4px 8px); }
@@ -270,8 +279,9 @@ async function submit() {
 .time-range:focus-visible { z-index: 1; }
 .time-range::-webkit-slider-thumb { appearance: none; width: 24px; height: 24px; border: 3px solid var(--basalt); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 4px #35292b40; pointer-events: auto; cursor: grab; }
 .time-range::-moz-range-thumb { box-sizing: border-box; width: 24px; height: 24px; border: 3px solid var(--basalt); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 4px #35292b40; pointer-events: auto; cursor: grab; }
-.time-ticks { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
-.time-help, .time-field .form-error { margin-top: 6px; }
+.time-tick { position: absolute; transform: translateX(-50%); }
+.time-ticks { position: relative; margin-inline: 8px; display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+.time-help, .time-field .form-error { margin-top: 6px; font-size: 12px; line-height: 1.5; }
 .create-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 28px 18px; border-top: 1px solid var(--line); }
 .create-footer p { margin-right: auto; }
 .create-footer a { display: inline-flex; align-items: center; color: inherit; text-decoration: none; white-space: nowrap; }

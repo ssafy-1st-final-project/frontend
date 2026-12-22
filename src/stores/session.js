@@ -20,8 +20,8 @@ export const useSession = defineStore('session', () => {
   }
 
   // 일반 계정을 등록하고 로그인 화면에 가입 완료 상태를 전달합니다.
-  async function register(loginId, password, nickname) {
-    await post('/auth/register', { loginId, password, nickname })
+  async function register(loginId, password) {
+    await post('/auth/register', { loginId, password })
     registrationComplete.value = true
   }
 
@@ -30,7 +30,7 @@ export const useSession = defineStore('session', () => {
     await post('/auth/login', new URLSearchParams({ loginId, password }))
   }
 
-  // 카카오 최초 닉네임을 확정하고 응답으로 계정 정보를 갱신합니다.
+  // 최초 닉네임을 확정하고 응답으로 계정 정보를 갱신합니다.
   async function completeOnboarding(nickname) {
     account.value = await postJson('/me/onboarding', { nickname })
   }

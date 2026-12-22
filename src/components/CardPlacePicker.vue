@@ -92,7 +92,8 @@ onMounted(() => {
     <div v-else class="field">
       <input
         ref="searchInput"
-        v-model="keyword"
+        :value="keyword"
+        @input="keyword = $event.target.value"
         type="search"
         aria-label="장소 검색"
         placeholder="장소 이름이나 주소로 검색"
@@ -107,7 +108,8 @@ onMounted(() => {
       <template v-else-if="status === 'ready'">
         <ul v-if="places.length" class="place-results" aria-label="장소 검색 결과">
           <li v-for="place in places" :key="place.placeId">
-            <button class="place-details place-result" type="button" @click="selectPlace(place)">
+            <!-- 한글 조합을 확정하는 blur가 클릭 전에 검색 목록을 교체하지 않게 합니다. -->
+            <button class="place-details place-result" type="button" @mousedown.prevent @click="selectPlace(place)">
               <strong>{{ place.name }}</strong>
               <span v-if="place.address" class="help">{{ place.address }}</span>
             </button>

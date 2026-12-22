@@ -4,6 +4,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
 import { joinBoardInvite, requestBoardInvite } from '../api/invites'
+import { profileColor } from '../utils/profileColor'
 import BrandMark from '../components/BrandMark.vue'
 import { useSession } from '../stores/session'
 import { clearPendingInvite, isInviteToken, rememberInvite } from '../utils/inviteNavigation'
@@ -102,7 +103,7 @@ async function join() {
         <h1>{{ invitation.title }}</h1>
         <p class="help">{{ invitation.startDate }} ~ {{ invitation.endDate }}</p>
         <p v-if="session.account" class="invite-account">
-          <span class="invite-initial" aria-hidden="true">{{ [...session.account.nickname][0] }}</span>
+          <span class="invite-initial" :style="{ backgroundColor: profileColor(session.account.profileColor) }" aria-hidden="true">{{ [...session.account.nickname][0] }}</span>
           {{ session.account.nickname }} 님으로 참여해요.
         </p>
         <p v-if="joinError" class="form-error" role="alert">{{ joinError }}</p>
@@ -161,7 +162,7 @@ async function join() {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  background: var(--sky);
+  color: white;
   font-weight: 800;
 }
 .invite-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
