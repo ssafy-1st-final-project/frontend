@@ -203,7 +203,7 @@ function finishMove({ node }) {
 </template>
 
 <style scoped>
-.card-canvas { min-width: 0; min-height: 0; }
+.card-canvas { min-width: 0; min-height: 0; --xy-background-color: transparent; }
 .travel-card { position: relative; width: var(--travel-card-width); }
 .travel-card.proposed { outline: 2px dashed #ad6800; outline-offset: -2px; }
 .travel-card.selected-candidate { outline: 2px solid var(--basalt); outline-offset: -2px; }

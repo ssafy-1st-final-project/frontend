@@ -84,6 +84,7 @@ const {
   selectedCards: candidateCards,
   editLocation: candidateLocation,
   interpretation: candidateInterpretation,
+  conflictIds: candidateConflictIds,
   itinerary: candidateItinerary,
   pending: candidatePending,
   error: candidateError,
@@ -893,6 +894,7 @@ onBeforeUnmount(() => {
         :cards="candidateCards"
         :edit-location="candidateLocation"
         :interpretation="candidateInterpretation"
+        :conflict-ids="candidateConflictIds"
         :trip-start="board.startDate"
         :trip-end="board.endDate"
         :pending="candidatePending"

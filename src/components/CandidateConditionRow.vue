@@ -4,6 +4,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 const props = defineProps({
   condition: { type: Object, required: true },
+  conflict: { type: Boolean, default: false },
   showHeading: { type: Boolean, default: true },
   tripStart: { type: String, required: true },
   tripEnd: { type: String, required: true },
@@ -76,6 +77,7 @@ watch(() => props.editing, async (editing, previous) => {
 
 <template>
   <li class="condition">
+    <span v-if="conflict" class="form-error">조건 충돌</span>
     <div class="condition-header">
       <div class="condition-description">
         <strong v-if="showHeading">{{ label }}</strong>
