@@ -11,12 +11,11 @@ const fields = [
   { name: 'loginId', label: '아이디', autocomplete: 'username', type: 'text', help: '영문·숫자·밑줄 4~20자' },
   { name: 'password', label: '비밀번호', autocomplete: 'new-password', type: 'password', help: '12자 이상, 72바이트 이하' },
   { name: 'confirmation', label: '비밀번호 확인', autocomplete: 'new-password', type: 'password' },
-  { name: 'nickname', label: '닉네임', autocomplete: 'nickname', type: 'text' },
 ]
 
 const router = useRouter()
 const session = useSession()
-const form = reactive({ loginId: '', password: '', confirmation: '', nickname: '' })
+const form = reactive({ loginId: '', password: '', confirmation: '' })
 // 각 입력 칸의 이름을 키로 오류 문구를 저장합니다.
 const fieldErrors = ref({})
 const error = ref('')
@@ -34,10 +33,6 @@ function validate() {
   if (!form.confirmation || form.password !== form.confirmation) {
     errors.confirmation = '같은 비밀번호를 한 번 더 입력해 주세요.'
   }
-  const nickname = form.nickname.trim()
-  if (nickname === '' || [...nickname].length > 20) {
-    errors.nickname = '닉네임은 1~20자로 입력해 주세요.'
-  }
   return errors
 }
 
@@ -50,7 +45,7 @@ async function submit() {
 
   busy.value = true
   try {
-    await session.register(form.loginId.trim(), form.password, form.nickname.trim())
+    await session.register(form.loginId.trim(), form.password)
     await router.replace({ name: 'login' })
   } catch (failure) {
     const field = failure instanceof ApiError

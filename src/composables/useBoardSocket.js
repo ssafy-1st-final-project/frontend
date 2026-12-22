@@ -9,6 +9,13 @@ const CONNECTION_TIMEOUT = 5000
 export function useBoardSocket(destination, { onMessage, synchronize }) {
   const connectionStatus = ref('connecting')
 
+  let activeClient
+  function publish(path, body) {
+    if (activeClient?.connected) {
+      activeClient.publish({ destination: path, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+    }
+  }
+
   watch(destination, (topic, _previous, onCleanup) => {
     connectionStatus.value = 'connecting'
     if (!topic) return
@@ -21,11 +28,13 @@ export function useBoardSocket(destination, { onMessage, synchronize }) {
       connectionTimeout: CONNECTION_TIMEOUT,
       reconnectDelay: RECONNECT_DELAY,
     })
+    activeClient = client
     let csrfRetry
     let pendingSync
     let checkedAccess = false
 
     onCleanup(() => {
+      activeClient = null
       lifetime.abort()
       pendingSync?.abort()
       clearTimeout(csrfRetry)
@@ -79,5 +88,5 @@ export function useBoardSocket(destination, { onMessage, synchronize }) {
     client.activate()
   }, { immediate: true, flush: 'sync' })
 
-  return connectionStatus
+  return { connectionStatus, publish }
 }

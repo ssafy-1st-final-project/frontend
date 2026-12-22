@@ -59,13 +59,12 @@ router.beforeEach(async (to, from) => {
     if (requiresAccount || isOnboarding) return { name: 'login' }
     return
   }
-  // 첫 카카오 로그인은 닉네임 확인을 마쳐야 보호 화면에 들어갈 수 있습니다.
-  if (account.provider === 'KAKAO' && !account.onboarded) {
+  // 첫 로그인은 닉네임 확인을 마쳐야 보호 화면에 들어갈 수 있습니다.
+  if (!account.onboarded) {
     if (!isOnboarding) return { name: 'onboarding' }
     return
   }
-  if (account.onboarded && !requiresAccount) return afterLoginRoute()
-  if (!account.onboarded) return { name: 'login' }
+  if (!requiresAccount) return afterLoginRoute()
   if (to.meta.requiresDeveloper && account.developer !== true) return { name: 'boards' }
 })
 

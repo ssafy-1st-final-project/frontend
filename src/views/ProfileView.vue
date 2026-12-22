@@ -3,6 +3,7 @@
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
+import NicknamePreview from '../components/NicknamePreview.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import { useSession } from '../stores/session'
 
@@ -34,6 +35,11 @@ const joinDate = computed(() => session.account?.createdAt?.slice(0, 10))
 const formattedJoinDate = computed(() => joinDate.value
   ? JOIN_DATE_FORMAT.format(new Date(`${joinDate.value}T00:00:00Z`))
   : '—')
+
+function updateNicknameInput(event) {
+  nickname.value = event.target.value
+  clearSaveFeedback()
+}
 
 function clearSaveFeedback() {
   nicknameError.value = ''
@@ -160,16 +166,17 @@ async function submitWithdrawal() {
         <input
           id="profile-nickname"
           ref="nicknameInput"
-          v-model="nickname"
+          :value="nickname"
           autocomplete="nickname"
           required
           :readonly="isSaving"
           :aria-invalid="Boolean(nicknameError)"
           :aria-describedby="nicknameError ? 'profile-nickname-error' : undefined"
-          @input="clearSaveFeedback"
+          @input="updateNicknameInput"
         >
         <p v-if="nicknameError" id="profile-nickname-error" class="form-error" role="alert">{{ nicknameError }}</p>
       </div>
+      <NicknamePreview :nickname="nickname" :color="session.account.profileColor" />
       <button class="button primary" type="submit" :disabled="isSaving">{{ isSaving ? '저장 중…' : '닉네임 저장' }}</button>
       <p v-if="saveMessage" class="account-note" role="status">{{ saveMessage }}</p>
       <p v-if="saveError" class="form-error" role="alert">{{ saveError }}</p>

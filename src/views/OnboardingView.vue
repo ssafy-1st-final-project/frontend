@@ -1,8 +1,9 @@
 <script setup>
-// 카카오 첫 로그인 시 보드에 표시할 닉네임을 확인하는 화면입니다.
+// 첫 로그인 시 보드에 표시할 닉네임을 확인하는 화면입니다.
 import { computed, nextTick, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, requestMessage } from '../api'
+import NicknamePreview from '../components/NicknamePreview.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import { useSession } from '../stores/session'
 import { afterLoginRoute } from '../utils/inviteNavigation'
@@ -19,6 +20,12 @@ const nicknameInput = useTemplateRef('nicknameInput')
 
 // 저장 요청과 미리보기에는 공백을 정리한 이름을 사용합니다.
 const displayName = computed(() => nickname.value.trim())
+
+// 조합 중인 마지막 글자까지 입력란과 미리보기에 같은 값을 사용합니다.
+function updateNickname(event) {
+  nickname.value = event.target.value
+  clearErrors()
+}
 
 function clearErrors() {
   fieldError.value = ''
@@ -70,24 +77,18 @@ async function submit() {
         <input
           id="onboarding-nickname"
           ref="nicknameInput"
-          v-model="nickname"
+          :value="nickname"
           autocomplete="nickname"
           required
           :readonly="isSubmitting"
           :aria-invalid="Boolean(fieldError)"
           :aria-describedby="fieldError ? 'onboarding-help onboarding-nickname-error' : 'onboarding-help'"
-          @input="clearErrors"
+          @input="updateNickname"
         >
         <p id="onboarding-help" class="help">보드에 표시할 닉네임을 입력하세요. 1~20자</p>
         <p v-if="fieldError" id="onboarding-nickname-error" class="form-error" role="alert">{{ fieldError }}</p>
       </div>
-      <div class="nickname-preview">
-        <span class="preview-cursor" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="M3 2 18 9l-7 2-3 7L3 2Z" /></svg>
-        </span>
-        <p class="preview-name">{{ displayName || '닉네임' }}</p>
-        <p class="help">다른 사람 화면에서 이렇게 보입니다.</p>
-      </div>
+      <NicknamePreview :nickname="nickname" :color="session.account?.profileColor" />
       <p v-if="submitError" class="form-error" role="alert">{{ submitError }}</p>
       <div class="onboarding-actions">
         <button class="button primary" type="submit" :disabled="isSubmitting">{{ isSubmitting ? '확인 중…' : '시작하기' }}</button>
@@ -99,8 +100,5 @@ async function submit() {
 <style scoped>
 .onboarding-description { color: var(--muted); }
 .required { color: var(--error); }
-.nickname-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; padding: 12px; border-radius: 10px; background: var(--sky); }
-.preview-cursor { display: flex; flex: none; color: #b82e60; }
-.preview-name { min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 6px; background: #b82e60; color: var(--paper); font-size: 12px; font-weight: 800; overflow-wrap: anywhere; }
 .onboarding-actions { display: flex; justify-content: flex-end; }
 </style>

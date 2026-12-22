@@ -180,9 +180,9 @@ onMounted(focusCategory)
   overflow: hidden;
 }
 .card-panel form { height: 100%; display: flex; flex-direction: column; }
-.card-panel-header { padding: 18px 20px 0; }
+.card-panel-header { padding: 12px 16px 6px; }
 .card-panel-header h2 { font-size: 17px; font-weight: 800; }
-.card-panel-body { display: grid; align-content: start; gap: 18px; flex: 1; overflow: auto; padding: 18px 20px; }
+.card-panel-body { display: grid; align-content: start; gap: 12px; flex: 1; min-height: 0; overflow-y: auto; padding-inline: 16px; }
 .card-image-field { min-width: 0; }
 .card-image-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .card-image-actions h3 { flex: 1; margin: 0; font-size: 13px; font-weight: 800; }
@@ -190,7 +190,7 @@ onMounted(focusCategory)
 .card-image-preview {
   display: block;
   width: 100%;
-  height: clamp(116px, 23vh, 200px);
+  height: clamp(116px, 19vh, 168px);
   margin-top: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -230,7 +230,7 @@ onMounted(focusCategory)
   font: inherit;
 }
 .field textarea[aria-invalid='true'] { border-color: var(--error); }
-.card-panel-footer { padding: 12px 16px; border-top: 1px solid var(--line); }
+.card-panel-footer { flex: none; padding-inline: 16px; border-top: 1px solid var(--line); }
 .card-panel-footer .form-error { margin-bottom: 8px; overflow-wrap: anywhere; }
 .card-panel-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 
