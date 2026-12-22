@@ -26,6 +26,20 @@ export function isRunning(run) {
   return run?.status === 'RUNNING' || run?.status === 'PENDING'
 }
 
+// 전체 번호 목록이 없는 이전 서버에서도 확인된 운영·후보 번호를 선택할 수 있습니다.
+export function promptVersionOptions({ promptVersions, productionVersion, candidateVersion }) {
+  const versions = new Set([...(promptVersions ?? []), productionVersion, candidateVersion])
+  return [...versions]
+    .filter(id => Number.isSafeInteger(id) && id > 0)
+    .sort((a, b) => b - a)
+    .map(id => {
+      const labels = []
+      if (id === productionVersion) labels.push('운영')
+      if (id === candidateVersion) labels.push('후보')
+      return { id, label: labels.length ? `${labels.join(' · ')} v${id}` : `v${id}` }
+    })
+}
+
 // 서버도 선택한 제공자와 예상 금액을 다시 검사합니다.
 export function estimate({ estimates }, mode, scenarioCount, repeats) {
   if (mode === 'FIXED') return 0

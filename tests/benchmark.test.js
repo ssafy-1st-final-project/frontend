@@ -4,7 +4,7 @@ import { after, test } from 'node:test'
 import { createServer } from 'vite'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { estimate, ratio, runName, traceLink } from '../src/utils/benchmark.js'
+import { estimate, promptVersionOptions, ratio, runName, traceLink } from '../src/utils/benchmark.js'
 
 const catalog = {
   scenarios: [{ id: 'dev01', title: '제주도' }],
@@ -38,6 +38,26 @@ const comparison = {
   ...run, runId: 'candidate', promptVersion: 2, promptHash: 'hash2',
   items: [{ ...row, promptHash: 'hash2', scoreStatus: 'SENT' }],
 }
+
+test('라벨 없는 과거 버전과 현재 운영·후보 버전을 중복 없이 최신순으로 표시한다', () => {
+  assert.deepEqual(promptVersionOptions({ ...catalog, promptVersions: [3, 10, 2, 3] }), [
+    { id: 10, label: 'v10' }, { id: 3, label: 'v3' },
+    { id: 2, label: '후보 v2' }, { id: 1, label: '운영 v1' },
+  ])
+  assert.deepEqual(promptVersionOptions({ ...catalog, candidateVersion: 1, promptVersions: [1] }), [
+    { id: 1, label: '운영 · 후보 v1' },
+  ])
+})
+
+test('라벨이 없어도 유효한 번호를 선택할 수 있고 기존 서버의 라벨 번호도 지원한다', () => {
+  assert.deepEqual(promptVersionOptions({ promptVersions: [null, '1', 0, -1, 1.5, 7] }), [
+    { id: 7, label: 'v7' },
+  ])
+  assert.deepEqual(promptVersionOptions(catalog), [
+    { id: 2, label: '후보 v2' }, { id: 1, label: '운영 v1' },
+  ])
+  assert.deepEqual(promptVersionOptions({ promptVersions: [] }), [])
+})
 
 test('고정 응답은 무료이고 실모델은 개발용 예시 수와 반복 횟수를 모두 곱한다', () => {
   assert.equal(estimate(catalog, 'FIXED', 3, 2), 0)

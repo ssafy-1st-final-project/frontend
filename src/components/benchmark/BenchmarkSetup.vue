@@ -1,7 +1,7 @@
 <script setup>
 // 버전 한 개와 같은 횟수로 반복할 개발용 예시를 선택합니다.
 import { computed, ref, watch } from 'vue'
-import { amount, estimate } from '../../utils/benchmark'
+import { amount, estimate, promptVersionOptions } from '../../utils/benchmark'
 
 const props = defineProps({
   catalog: { type: Object, required: true },
@@ -16,20 +16,13 @@ const repeats = ref(1)
 const confirmed = ref(false)
 
 const live = computed(() => mode.value === 'LIVE')
-const versions = computed(() => {
-  const { productionVersion, candidateVersion } = props.catalog
-  if (productionVersion && productionVersion === candidateVersion) {
-    return [{ id: productionVersion, name: '운영 · 후보' }]
-  }
-  return [{ id: productionVersion, name: '운영' }, { id: candidateVersion, name: '후보' }]
-    .filter(item => item.id)
-})
+const versions = computed(() => promptVersionOptions(props.catalog))
 const count = computed(() => scenarioIds.value.length * repeats.value)
 const estimatedCost = computed(() => estimate(props.catalog, mode.value, scenarioIds.value.length, repeats.value))
 const blocked = computed(() => {
   if (!scenarioIds.value.length) return '예시를 하나 이상 선택하세요.'
   if (!live.value) return ''
-  if (!versions.value.length) return 'Langfuse에서 운영·후보 버전을 확인할 수 없어요.'
+  if (!versions.value.length) return 'Langfuse에서 버전을 확인할 수 없어요. 등록 상태를 확인하고 새로고침해 주세요.'
   if (!props.catalog.liveEnabled) return '유료 호출이 꺼져 있거나 제공자 키가 없어요.'
   if (!Number.isFinite(estimatedCost.value) || !Number.isFinite(props.catalog.remaining)) {
     return '비용을 확인할 수 없어요. 새로고침해 주세요.'
@@ -78,7 +71,7 @@ watch(versions, () => {
         프롬프트
         <select v-model="promptVersion" :disabled="!versions.length">
           <option :value="null">{{ versions.length ? '버전 선택' : '버전 없음' }}</option>
-          <option v-for="item in versions" :key="item.id" :value="item.id">{{ item.name }} v{{ item.id }}</option>
+          <option v-for="item in versions" :key="item.id" :value="item.id">{{ item.label }}</option>
         </select>
       </label>
       <p v-if="live" class="help">{{ catalog.promptName }}</p>
