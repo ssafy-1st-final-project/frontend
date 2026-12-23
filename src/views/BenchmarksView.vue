@@ -69,10 +69,11 @@ function identity(run) {
   return [MODES[run.mode] ?? run.mode, runStatus(run), runScope(run)].filter(Boolean).join(', ')
 }
 
-// 패널을 열면 선택 상자가 좁아져 실행 상태와 범위는 아래 설명에만 표시합니다.
+// 실제 모델 표시는 아래 설명에 남기고 선택란에는 예시 수와 반복 횟수까지 보이게 합니다.
 function optionLabel(run) {
-  if (!setupOpen.value && isRunning(run)) return [shortRunName(run), runStatus(run), runScope(run)].join(' · ')
-  return setupOpen.value ? shortRunName(run) : runName(run)
+  if (setupOpen.value) return shortRunName(run)
+  if (run.mode === 'LIVE') return [shortRunName(run), runStatus(run), runScope(run)].filter(Boolean).join(' · ')
+  return runName(run)
 }
 
 // 권한이 회수된 경우 이전 조회 정보도 화면에 두지 않습니다.
@@ -407,10 +408,10 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <p v-else-if="active.length && selected?.mode === 'LIVE'" class="identity">
-                평가가 끝나면 같은 예시와 반복 횟수로 실행한 결과를 비교할 수 있습니다.
+                평가가 끝나면 두 실행이 모두 완료한 예시와 회차를 비교할 수 있습니다.
               </p>
               <p v-else-if="selected" class="identity">
-                {{ selected.mode === 'LIVE' ? '바로 비교할 기록이 없습니다. 같은 예시와 반복 횟수로 한 번 더 실행하세요.'
+                {{ selected.mode === 'LIVE' ? '바로 비교할 기록이 없습니다. 비교할 예시를 포함해 새 평가를 실행할 수 있습니다.'
                   : `${MODES[selected.mode] ?? selected.mode} 결과는 성능 비교에 쓰지 않습니다.` }}
                 <button type="button" class="link" @click="openSetup">새 평가 실행</button>
               </p>
@@ -425,7 +426,7 @@ onBeforeUnmount(() => {
           <div v-else-if="!historyError" class="empty">
             <h2>아직 실행 기록이 없습니다</h2>
             <p>‘새 평가 실행’에서 무료 점검을 먼저 실행해 결과 화면을 확인하세요.</p>
-            <p>실제 모델로 같은 예시를 같은 횟수만큼 평가한 실행 두 건을 고르세요. 프롬프트 버전이 같아도 비교할 수 있습니다.</p>
+            <p>실제 모델 실행 두 건을 고르면 양쪽 모두 완료한 같은 예시와 회차를 비교합니다. 프롬프트 버전이 같아도 비교할 수 있습니다.</p>
           </div>
         </section>
       </div>

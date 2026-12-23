@@ -1,5 +1,5 @@
 <script setup>
-// 같은 예시·회차는 한 행에 놓고, 집계할 수 없는 실행은 각각의 목록에서 펼쳐 봅니다.
+// 같은 예시·회차는 한 행에 놓고, 비교 기준이 다른 실행은 각각의 목록에서 펼쳐 봅니다.
 import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue'
 import { isSkipped, reasonText, skipReason, STATUS, versionAndModel } from '../../utils/benchmark'
 import { itemKey } from '../../utils/benchmarkComparison'
@@ -8,6 +8,7 @@ import CaseDetail from './CaseDetail.vue'
 
 const props = defineProps({
   runs: { type: Array, required: true },
+  alignedRows: { type: Array, default: () => [] },
   comparable: { type: Boolean, required: true },
   titles: { type: Object, required: true },
 })
@@ -17,7 +18,8 @@ const changedOnly = ref(false)
 const scenario = ref('')
 // 필터로 잠시 가려진 상세도 다시 표시할 때 열린 상태를 유지합니다.
 const openKeys = reactive(new Set())
-const scenarios = computed(() => [...new Set(props.runs.flatMap(run => run.items.map(item => item.scenarioId)))])
+const paired = computed(() => props.alignedRows.length > 0)
+const hasBlanks = computed(() => props.alignedRows.some(items => items.includes(null)))
 
 // 양쪽이 완료된 쌍에서 조건 결과와 방문 일정의 차이를 셉니다.
 function pairDifference(items) {
@@ -40,24 +42,30 @@ function differs(difference) {
 
 // 집계에서 제외한 실패·미실행도 같은 회차에 보여 줍니다. 과거 이력에는 예시·회차가 중복될 수 있습니다.
 const lists = computed(() => {
-  if (!props.comparable) {
+  if (!paired.value) {
     return props.runs.map((run, i) => ({
       sources: [run],
       side: i ? '후보' : '기준',
-      rows: run.items.map((item, index) => ({ key: `${run.runId}/${index}`, items: [item] })),
+      rows: run.items.map((item, index) => ({ key: `${run.runId}/${index}`, item, items: [item] })),
     }))
   }
-  const [base, candidate] = props.runs
-  const candidates = new Map(candidate.items.map(item => [itemKey(item), item]))
-  const rows = base.items.map(item => {
-    const key = itemKey(item)
-    const items = [item, candidates.get(key)]
-    return { key, items, difference: pairDifference(items) }
+  const rows = props.alignedRows.map(items => {
+    const item = items[0] ?? items[1]
+    return { key: itemKey(item), item, items, difference: pairDifference(items) }
   })
   return [{ sources: props.runs, side: '', rows }]
 })
+const scenarios = computed(() => [...new Set(lists.value.flatMap(list => list.rows.map(row => row.item.scenarioId)))])
+
+// 한쪽에만 있는 회차는 그 실행의 상세만 열고 기준/후보 표시는 유지합니다.
+function detailProps(list, items) {
+  if (!items.includes(null)) return { runs: list.sources, items, side: list.side }
+  const i = items[0] ? 0 : 1
+  return { runs: [list.sources[i]], items: [items[i]], side: i ? '후보' : '기준' }
+}
 
 function needsAttention(item) {
+  if (!item) return false
   return Boolean(item.reason || item.status === 'FAILED' || item.scoreStatus === 'FAILED'
     || item.metrics?.missing || item.metrics?.extra || item.metrics?.violation_count || isSkipped(item))
 }
@@ -65,7 +73,7 @@ function needsAttention(item) {
 const filtered = computed(() => lists.value.map(list => ({
   ...list,
   rows: list.rows.filter(row => {
-    if (scenario.value && row.items[0].scenarioId !== scenario.value) return false
+    if (scenario.value && row.item.scenarioId !== scenario.value) return false
     if (changedOnly.value && !differs(row.difference)) return false
     return !errorsOnly.value || row.items.some(needsAttention)
   }),
@@ -122,34 +130,38 @@ defineExpose({ focusCases, openCase })
     </div>
     <p class="hint">
       여러 행을 펼쳐 메모, 조건, 방문 일정을 비교할 수 있습니다.
+      <template v-if="hasBlanks">빈칸은 해당 실행에 이 예시나 회차가 없다는 뜻입니다.</template>
       ‘문제가 있는 결과만’을 선택하면 누락·잘못 추가·제약 위반·실패·미실행·점수 전송 실패를 표시합니다.
     </p>
 
     <div class="lists" :class="{ split: filtered.length > 1 }">
-      <div v-for="list in filtered" :key="list.side" class="case-list" :class="{ paired: comparable }">
+      <div v-for="list in filtered" :key="list.side" class="case-list" :class="{ paired }">
         <div class="list-head">
-          <span v-if="comparable" class="column-name">예시 · 회차</span>
+          <span v-if="paired" class="column-name">예시 · 회차</span>
           <span v-for="(run, i) in list.sources" :key="run.runId" class="lane"
                 :class="i || list.side === '후보' ? 'candidate' : 'base'">
             <span class="swatch" aria-hidden="true"></span>{{ list.side || (i ? '후보' : '기준') }} {{ versionAndModel(run) }}
           </span>
-          <span v-if="comparable" class="column-name">결과 차이</span>
+          <span v-if="paired" class="column-name">결과 차이</span>
         </div>
         <ul v-if="list.rows.length" class="cases" :aria-label="list.side ? list.side + ' 실행 결과' : '기준과 후보 비교'">
           <li v-for="row in list.rows" :id="`case-${row.key}`" :key="row.key" :class="{ open: openKeys.has(row.key) }">
             <button type="button" class="case-toggle" :aria-expanded="openKeys.has(row.key)"
                     :aria-controls="`case-body-${row.key}`" @click="toggle(row.key)">
               <span class="case-name">
-                <b>{{ row.items[0].scenarioId }}</b> {{ row.items[0].repeat }}회차
-                <small v-if="titles[row.items[0].scenarioId]">{{ titles[row.items[0].scenarioId] }}</small>
+                <b>{{ row.item.scenarioId }}</b> {{ row.item.repeat }}회차
+                <small v-if="titles[row.item.scenarioId]">{{ titles[row.item.scenarioId] }}</small>
               </span>
               <span v-for="(item, i) in row.items" :key="i" class="side"
-                    :class="[i || list.side === '후보' ? 'candidate' : 'base', { bad: item.reason }]">
-                <b class="lane"><span class="swatch" aria-hidden="true"></span>{{ list.side || (i ? '후보' : '기준') }}</b>
-                {{ describe(item) }}
-                <strong v-if="item.scoreStatus === 'FAILED'" class="bad">점수 전송 실패</strong>
+                    :class="[i || list.side === '후보' ? 'candidate' : 'base', { bad: item?.reason }]">
+                <template v-if="item">
+                  <b class="lane"><span class="swatch" aria-hidden="true"></span>{{ list.side || (i ? '후보' : '기준') }}</b>
+                  {{ describe(item) }}
+                  <strong v-if="item.scoreStatus === 'FAILED'" class="bad">점수 전송 실패</strong>
+                </template>
+                <span v-else class="sr-only">{{ i ? '후보' : '기준' }}에 해당 회차 없음</span>
               </span>
-              <span v-if="comparable" class="case-diff">
+              <span v-if="paired" class="case-diff">
                 <template v-if="row.difference">
                   <span v-if="row.difference.regressed" class="bad"><span aria-hidden="true">✕ </span>새 오류 {{ row.difference.regressed }}</span>
                   <span v-if="row.difference.fixed" class="fixed"><span aria-hidden="true">✓ </span>개선 {{ row.difference.fixed }}</span>
@@ -162,7 +174,7 @@ defineExpose({ focusCases, openCase })
               <span class="case-open">{{ openKeys.has(row.key) ? '접기' : '상세' }}</span>
             </button>
             <div :id="`case-body-${row.key}`" :hidden="!openKeys.has(row.key)" class="case-body">
-              <CaseDetail v-if="openKeys.has(row.key)" :runs="list.sources" :items="row.items" :side="list.side" />
+              <CaseDetail v-if="openKeys.has(row.key)" v-bind="detailProps(list, row.items)" />
             </div>
           </li>
         </ul>
@@ -211,6 +223,7 @@ select {
 .case-toggle:hover, .open > .case-toggle { background: var(--sky); }
 .case-name small { display: block; color: var(--muted); font-size: 12px; }
 .side { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .side .lane { margin-right: 5px; }
 .bad { color: var(--error); }
 strong.bad { margin-left: 6px; }
