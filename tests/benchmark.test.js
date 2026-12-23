@@ -345,6 +345,22 @@ test('중단된 18개 항목에서 완료 15건과 실패 1건만 실행으로 �
   assert.equal(html.match(/평가 중단으로 건너뜀/g).length, 2)
 })
 
+test('근거 검사 때문에 같은 예시만 건너뛴 경우에 다음 예시의 완료 결과를 함께 표시한다', async () => {
+  const items = [
+    { scenarioId: 'dev06', repeat: 1, status: 'FAILED', reason: 'EVIDENCE_LIMIT', metrics: {} },
+    { scenarioId: 'dev06', repeat: 2, status: 'STOPPED', reason: 'SCENARIO_EVIDENCE_LIMIT', metrics: {} },
+    { scenarioId: 'dev07', repeat: 1, status: 'COMPLETED', metrics: {} },
+  ]
+  const run = { runId: 'synthetic', mode: 'LIVE', status: 'FAILED', items }
+  const html = await renderToString(createSSRApp(Results, { run }))
+  assert.match(runName(run), /일부 실패/)
+  assert.match(html, /일부 실패.*2\/3 실행.*완료 1.*실패 1.*미실행 1/s)
+  assert.match(html, /미실행 · 같은 예시의 앞선 회차.*dev07.*완료/s)
+  assert.doesNotMatch(html, /평가 중단으로 건너뜀|SCENARIO_EVIDENCE_LIMIT/)
+  const detail = await renderToString(createSSRApp(Detail, { runs: [run], items: [items[1]] }))
+  assert.equal(detail.match(/같은 예시의 앞선 회차/g).length, 1)
+})
+
 test('과금 미확인과 실행 도중 중단을 미실행이나 성공으로 합치지 않는다', async () => {
   const items = ['UNCERTAIN', 'STOPPED', 'STOPPED'].map((status, index) => ({
     status, scenarioId: String(index), repeat: 1, metrics: {}, traceId: index < 2 ? 'example' : null,

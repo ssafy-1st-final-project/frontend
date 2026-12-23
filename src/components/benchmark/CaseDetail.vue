@@ -2,7 +2,7 @@
 // 한 예시·회차에서 카드 메모별 조건, 두 일정의 방문과 제외 사유를 대조하고 호출 기록을 연결합니다.
 import { computed } from 'vue'
 import {
-  amount, duration, fraction, isRunning, isSkipped, ratio, reasonText, STATUS, traceLink, versionAndModel,
+  amount, duration, fraction, isRunning, isSkipped, ratio, reasonText, skipReason, STATUS, traceLink, versionAndModel,
 } from '../../utils/benchmark'
 import { summarize } from '../../utils/benchmarkComparison'
 import { conditionRows, rowKind } from '../../utils/benchmarkConditions'
@@ -232,8 +232,10 @@ function hasOtherSchedule(run, item) {
               Langfuse 기록 열기
             </a>
           </header>
-          <p v-if="isSkipped(item)">평가 중단으로 건너뜀</p>
-          <p v-if="item.reason" class="warn"><span aria-hidden="true">✕ </span>{{ reasonText(item.reason) }}</p>
+          <p v-if="isSkipped(item)">{{ skipReason(item) }}</p>
+          <p v-if="item.reason && item.reason !== 'SCENARIO_EVIDENCE_LIMIT'" class="warn">
+            <span aria-hidden="true">✕ </span>{{ reasonText(item.reason) }}
+          </p>
           <p v-if="item.scoreStatus === 'FAILED'" class="warn">점수 전송 실패</p>
           <template v-if="item.status !== 'COMPLETED' && item.detail">
             <h5>중단 전 저장한 조건 · 비교 제외</h5>

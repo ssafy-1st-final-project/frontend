@@ -1,7 +1,7 @@
 <script setup>
 // 같은 예시·회차는 한 행에 놓고, 집계할 수 없는 실행은 각각의 목록에서 펼쳐 봅니다.
 import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue'
-import { isSkipped, reasonText, STATUS, versionAndModel } from '../../utils/benchmark'
+import { isSkipped, reasonText, skipReason, STATUS, versionAndModel } from '../../utils/benchmark'
 import { itemKey } from '../../utils/benchmarkComparison'
 import { conditionRows, rowKind } from '../../utils/benchmarkConditions'
 import CaseDetail from './CaseDetail.vue'
@@ -72,7 +72,7 @@ const filtered = computed(() => lists.value.map(list => ({
 })))
 
 function describe(item) {
-  if (isSkipped(item)) return '미실행 · 평가 중단으로 건너뜀'
+  if (isSkipped(item)) return `미실행 · ${skipReason(item)}`
   if (item.reason) return `${STATUS[item.status]} · ${reasonText(item.reason)}`
   if (item.status !== 'COMPLETED' || !item.detail) {
     return [STATUS[item.status], item.traceId?.slice(0, 8)].filter(Boolean).join(' · ')

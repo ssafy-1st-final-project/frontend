@@ -8,7 +8,7 @@ import BrandMark from '../components/BrandMark.vue'
 import BenchmarkSetup from '../components/benchmark/BenchmarkSetup.vue'
 import BenchmarkResults from '../components/benchmark/BenchmarkResults.vue'
 import {
-  initialRun, isRunning, MODES, progress, runName, runScope, shortRunName, STATUS, version, versionAndModel,
+  initialRun, isRunning, MODES, progress, runName, runScope, runStatus, shortRunName, version, versionAndModel,
 } from '../utils/benchmark'
 import { comparablePartners, resolveAutoPair } from '../utils/benchmarkComparison'
 import { loadAutoPair, saveAutoPair } from '../utils/benchmarkAutoPair'
@@ -64,7 +64,7 @@ const partners = computed(() => selected.value && !comparisonId.value
   ? comparablePartners(selected.value, runs.value).slice(0, 4) : [])
 
 function identity(run) {
-  return [MODES[run.mode] ?? run.mode, STATUS[run.status] ?? run.status, runScope(run)].filter(Boolean).join(', ')
+  return [MODES[run.mode] ?? run.mode, runStatus(run), runScope(run)].filter(Boolean).join(', ')
 }
 
 // 패널을 열면 선택 상자가 좁아져 실행 상태와 범위는 아래 설명에만 표시합니다.

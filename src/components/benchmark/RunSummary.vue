@@ -3,7 +3,7 @@
 import { computed } from 'vue'
 import { csvUrl } from '../../api/benchmarks'
 import {
-  MODES, STATUS, amount, progress, ratio, reasonText, runScope, runShortId, runTime, version,
+  MODES, amount, progress, ratio, reasonText, runScope, runShortId, runStatus, runTime, version,
 } from '../../utils/benchmark'
 
 const props = defineProps({
@@ -42,7 +42,7 @@ const metadata = computed(() => ({
       <p class="role"><span class="swatch" aria-hidden="true"></span>{{ roleName }}</p>
       <h3>{{ version(run) }}</h3>
       <span class="tag" :class="{ free: run.mode !== 'LIVE' }">{{ MODES[run.mode] ?? run.mode }}</span>
-      <span class="tag">{{ STATUS[run.status] ?? run.status }}</span>
+      <span class="tag">{{ runStatus(run) }}</span>
       <a class="csv" :href="csvUrl(run.runId)" download :aria-label="`${roleName} ${version(run)} CSV 내려받기`">CSV 내려받기</a>
     </header>
     <p class="identity">{{ identity }}</p>
