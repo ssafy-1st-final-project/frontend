@@ -11,7 +11,7 @@ import {
   activeRuns, availableModels, initialRun, isRunning, MODES, progress, runName, runScope, runStatus, shortRunName,
   version, versionAndModel,
 } from '../utils/benchmark'
-import { comparablePartners, resolveAutoPair } from '../utils/benchmarkComparison'
+import { comparablePartners, comparisonOptions, resolveAutoPair } from '../utils/benchmarkComparison'
 import { loadAutoPair, saveAutoPair } from '../utils/benchmarkAutoPair'
 
 const router = useRouter()
@@ -54,6 +54,7 @@ let catalogRevision = 0
 
 const selected = computed(() => runs.value.find(run => run.runId === selectedId.value))
 const comparison = computed(() => runs.value.find(run => run.runId === comparisonId.value))
+const choices = computed(() => comparisonOptions(runs.value, selectedId.value, comparisonId.value))
 const titles = computed(() => Object.fromEntries((catalog.value?.scenarios ?? []).map(item => [item.id, item.title])))
 const active = computed(() => activeRuns(runs.value))
 const runningRows = computed(() => active.value.map(run => ({ run, counts: progress(run.items) })))
@@ -372,9 +373,12 @@ onBeforeUnmount(() => {
           <div v-if="runs.length" class="lanes">
             <div class="lane base">
               <label for="pick-base"><span class="swatch" aria-hidden="true"></span>기준 <small>비교의 출발점으로 고른 기록</small></label>
-              <select id="pick-base" v-model="selectedId" :title="selected ? runName(selected) : ''"
+              <select id="pick-base" v-model="selectedId" :disabled="choices.base.length < 2"
+                      :title="selected ? runName(selected) : ''"
                       @change="comparisonId = ''; userPicked()">
-                <option v-for="run in runs" :key="run.runId" :value="run.runId">{{ optionLabel(run) }}</option>
+                <option v-for="{ run, hidden } in choices.base" :key="run.runId" :value="run.runId" :hidden="hidden">
+                  {{ optionLabel(run) }}
+                </option>
               </select>
               <p v-if="selected" class="identity">{{ identity(selected) }}</p>
             </div>
@@ -388,10 +392,10 @@ onBeforeUnmount(() => {
             </button>
             <div class="lane candidate">
               <label for="pick-candidate"><span class="swatch" aria-hidden="true"></span>후보 <small>기준과 비교할 기록</small></label>
-              <select id="pick-candidate" v-model="comparisonId" :disabled="runs.length < 2"
+              <select id="pick-candidate" v-model="comparisonId" :disabled="!choices.candidate.length"
                       :title="comparison ? runName(comparison) : ''" @change="userPicked">
-                <option value="">고르지 않음</option>
-                <option v-for="run in runs.filter(item => item !== selected)" :key="run.runId" :value="run.runId">
+                <option value="" :hidden="choices.hideClear">고르지 않음</option>
+                <option v-for="{ run, hidden } in choices.candidate" :key="run.runId" :value="run.runId" :hidden="hidden">
                   {{ optionLabel(run) }}
                 </option>
               </select>

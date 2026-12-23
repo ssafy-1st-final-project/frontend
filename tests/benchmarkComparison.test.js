@@ -1,7 +1,9 @@
 // 비교 가능성, 분모 합산, 같은 예시·반복에서 고쳐진 조건과 새 오류를 검증합니다.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { comparablePartners, compareRuns, resolveAutoPair, summarize, summarizeAchievable } from '../src/utils/benchmarkComparison.js'
+import {
+  comparablePartners, compareRuns, comparisonOptions, resolveAutoPair, summarize, summarizeAchievable,
+} from '../src/utils/benchmarkComparison.js'
 import { collectChanges, conditionRows, rowKind } from '../src/utils/benchmarkConditions.js'
 
 const run = {
@@ -22,6 +24,33 @@ const otherModel = {
   ...run, runId: 'other-model', model: 'other',
   items: run.items.toReversed().map(item => ({ ...item, model: 'other' })),
 }
+
+test('기준과 후보를 펼치면 고른 실행은 빠지고 같은 모델의 다른 실행은 남는다', () => {
+  const runs = [run, candidate, rerun, otherModel]
+  const visible = options => options.filter(option => !option.hidden).map(option => option.run)
+  const initial = comparisonOptions(runs, run.runId, '')
+  assert.deepEqual(visible(initial.base), [candidate, rerun, otherModel])
+  assert.deepEqual(visible(initial.candidate), [candidate, rerun, otherModel])
+  assert.equal(initial.hideClear, true)
+  for (const [left, right] of [[run, candidate], [candidate, run]]) {
+    const choices = comparisonOptions(runs, left.runId, right.runId)
+    assert.deepEqual(visible(choices.base), [rerun, otherModel])
+    assert.deepEqual(visible(choices.candidate), [rerun, otherModel])
+    assert.equal(choices.base.find(option => option.hidden).run, left)
+    assert.equal(choices.candidate.find(option => option.hidden).run, right)
+    assert.equal(choices.hideClear, false)
+  }
+})
+
+test('남는 실행이 없어도 두 선택값은 유지하고 후보를 해제할 수 있다', () => {
+  const single = comparisonOptions([run], run.runId, '')
+  assert.deepEqual(single.base, [{ run, hidden: true }])
+  assert.deepEqual(single.candidate, [])
+  const pair = comparisonOptions([run, candidate], run.runId, candidate.runId)
+  assert.deepEqual(pair.base, single.base)
+  assert.deepEqual(pair.candidate, [{ run: candidate, hidden: true }])
+  assert.equal(pair.hideClear, false)
+})
 
 test('입력과 해시가 같아도 한쪽만 시간대 통합 기준으로 재채점됐으면 합산하지 않는다', () => {
   const reviewed = source => ({ ...source, items: source.items.map(item => ({ ...item, detail: { reconstructed: true } })) })

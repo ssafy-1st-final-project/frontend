@@ -14,6 +14,18 @@ export function itemKey(item) {
   return `${item.scenarioId}/${item.repeat}`
 }
 
+// 닫힌 선택란에 현재 값을 표시하려면 해당 option이 필요합니다. 펼친 목록에서는 양쪽 선택을 숨깁니다.
+export function comparisonOptions(runs, baseId, candidateId) {
+  const options = (current, other) => runs
+    .filter(run => run.runId !== other)
+    .map(run => ({ run, hidden: run.runId === current }))
+  return {
+    base: options(baseId, candidateId),
+    candidate: options(candidateId, baseId),
+    hideClear: !candidateId,
+  }
+}
+
 // 진행 중이거나 버전·비교 기준을 확인할 수 없는 이력에서 개선 폭을 계산하지 않습니다.
 export function compareRuns(base, candidate) {
   const reasons = new Set()
