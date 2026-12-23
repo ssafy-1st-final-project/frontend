@@ -1,12 +1,13 @@
 <script setup>
 // 버전 한 개와 같은 횟수로 반복할 개발용 예시를 고르고, 실제 모델은 비용 확인과 동의 뒤에만 실행을 요청합니다.
 import { computed, ref, watch } from 'vue'
-import { amount, estimate, modelOptions, promptVersionOptions, runSettings, version } from '../../utils/benchmark'
+import { amount, availableModels, estimate, modelOptions, promptVersionOptions, runSettings, version } from '../../utils/benchmark'
 
 const props = defineProps({
   catalog: { type: Object, required: true },
   busy: { type: Boolean, required: true },
   submitting: { type: Boolean, required: true },
+  active: { type: Array, default: () => [] },
   // 2단계에서 고른 기준 실행입니다. 같은 예시·반복으로 맞출 때만 읽습니다.
   reference: { type: Object, default: null },
   // 실행 패널이 열려 있는지입니다. 열 때와 열린 채 기준이 바뀔 때 기준의 예시·반복을 불러옵니다.
@@ -23,6 +24,9 @@ const confirmed = ref(false)
 const live = computed(() => mode.value === 'LIVE')
 const versions = computed(() => promptVersionOptions(props.catalog))
 const models = computed(() => modelOptions(props.catalog))
+const available = computed(() => availableModels(props.catalog, props.active))
+const waiting = computed(() => props.active.length > 0 && !available.value.length)
+const modelBusy = name => props.active.some(run => run.mode === 'LIVE' && run.model === name)
 const count = computed(() => scenarioIds.value.length * repeats.value)
 const allSelected = computed(() => scenarioIds.value.length === props.catalog.scenarios.length)
 const selected = computed(() => models.value.find(option => option.model === model.value))
@@ -31,6 +35,9 @@ const estimatedCost = computed(() => estimate(
 ))
 const unitCost = computed(() => selected.value?.estimatedCost)
 const blocked = computed(() => {
+  if (waiting.value) return '진행 중인 평가가 끝나면 새 평가를 시작할 수 있습니다.'
+  if (props.active.length && !live.value) return '무료 점검은 진행 중인 평가가 끝나면 실행할 수 있습니다.'
+  if (live.value && modelBusy(model.value)) return '이미 실행 중인 모델입니다. 다른 모델을 고르세요.'
   if (!scenarioIds.value.length) return '여행 예시를 하나 이상 고르세요.'
   if (!live.value) return ''
   if (!versions.value.length) return 'Langfuse에서 버전을 확인할 수 없습니다. 프롬프트 등록 상태를 확인한 뒤 새로고침하세요.'
@@ -102,7 +109,7 @@ function seedFromReference() {
     repeats.value = 1
   }
   promptVersion.value = null
-  model.value = props.catalog.model
+  model.value = props.active.length && available.value.length ? available.value[0].model : props.catalog.model
   confirmed.value = false
 }
 
@@ -111,7 +118,10 @@ watch([() => props.open, () => props.reference?.runId], ([open], [wasOpen, previ
   if (open && (!wasOpen || props.reference?.runId !== previousId)) seedFromReference()
 }, { immediate: true })
 
-watch([scenarioIds, repeats, mode, promptVersion, model, () => props.catalog], () => { confirmed.value = false })
+watch([scenarioIds, repeats, mode, promptVersion, model, blocked, () => props.catalog], () => { confirmed.value = false })
+watch(waiting, (now, before) => {
+  if (before && !now && modelBusy(model.value)) model.value = available.value[0].model
+})
 watch(models, options => {
   if (!options.some(option => option.model === model.value)) model.value = props.catalog.model
 })
@@ -122,15 +132,19 @@ watch(versions, () => {
 
 <template>
   <form class="setup" @submit.prevent="submit">
-    <p class="lead">비교할 두 실행의 예시와 반복 횟수를 맞추세요.</p>
-    <fieldset class="fields" :disabled="busy">
+    <p v-if="waiting" class="lead" role="status">{{ blocked }}</p>
+    <p v-else-if="active.length" class="lead">
+      실제 모델을 선택하면 {{ available[0].model }}도 함께 실행할 수 있습니다. 두 모델은 GMS 예산을 공유합니다.
+    </p>
+    <p v-else class="lead">비교할 두 실행의 예시와 반복 횟수를 맞추세요.</p>
+    <fieldset class="fields" :disabled="busy || waiting">
       <legend class="visually-hidden">실행 설정</legend>
 
       <fieldset class="group">
         <legend>응답 방식</legend>
         <div class="modes">
           <label class="mode">
-            <input v-model="mode" type="radio" name="benchmark-mode" value="FIXED">
+            <input v-model="mode" type="radio" name="benchmark-mode" value="FIXED" :disabled="!!active.length">
             <span>
               <b>무료 점검</b>
               <small>미리 준비한 고정 응답으로 화면과 채점 흐름만 확인합니다. 버전 비교에는 쓰지 않습니다.</small>
@@ -152,7 +166,9 @@ watch(versions, () => {
             <label class="field-label" for="benchmark-model">모델</label>
             <select id="benchmark-model" v-model="model" :disabled="models.length < 2"
                     aria-describedby="benchmark-model-cost">
-              <option v-for="item in models" :key="item.model" :value="item.model">{{ item.model }}</option>
+              <option v-for="item in models" :key="item.model" :value="item.model" :disabled="modelBusy(item.model)">
+                {{ item.model }}{{ modelBusy(item.model) ? ' (실행 중)' : '' }}
+              </option>
             </select>
           </div>
           <div class="group">
@@ -229,7 +245,7 @@ watch(versions, () => {
         </dl>
       </template>
       <p v-else class="free">모델을 호출하지 않아 비용이 들지 않습니다.</p>
-      <p v-if="blocked" class="blocked" role="status">{{ blocked }}</p>
+      <p v-if="blocked && !waiting" class="blocked" role="status">{{ blocked }}</p>
       <label v-else-if="live" class="consent">
         <input v-model="confirmed" type="checkbox" :disabled="busy">
         <span>선택한 예시의 정답을 두 사람이 검토했음을 확인했습니다. 예상 비용과 남은 예산을 확인했고, 실제 사용량에 따른 비용 발생에 동의합니다.</span>
@@ -269,6 +285,7 @@ select {
 .mode b { font-size: 14px; }
 .mode small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .mode:has(:checked) { border-color: var(--basalt); box-shadow: inset 0 0 0 1px var(--basalt); background: var(--sky); }
+.mode:has(:disabled) { color: var(--muted); cursor: default; border-color: var(--line); box-shadow: none; background: var(--paper); }
 .mode:has(:focus-visible) { outline: 2px solid var(--basalt); outline-offset: 2px; }
 
 .group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }

@@ -222,6 +222,11 @@ test('새 실행이 끝나 기준과 비교할 수 있을 때만 기준을 유�
   assert.deepEqual(resolveAutoPair(pick, [candidate, run], fresh), { status: 'pair', baseId: 'base', runId: 'candidate' })
   // 실행 중이거나 아직 목록에 없으면 판정을 미룹니다.
   assert.equal(resolveAutoPair(pick, [{ ...candidate, status: 'RUNNING' }, run], fresh).status, 'wait')
+  const simultaneous = { runId: otherModel.runId, baseId: run.runId }
+  const viewingNew = { selectedId: otherModel.runId, comparisonId: '' }
+  const pendingBase = { ...run, status: 'RUNNING' }
+  assert.equal(resolveAutoPair(simultaneous, [otherModel, pendingBase], viewingNew).status, 'wait')
+  assert.equal(resolveAutoPair(simultaneous, [otherModel, run], viewingNew).status, 'pair')
   assert.equal(resolveAutoPair(pick, [run], fresh).status, 'wait')
   // 사용자가 다른 기록이나 후보를 고르면 덮어쓰지 않습니다.
   assert.equal(resolveAutoPair(pick, [candidate, run], { selectedId: 'base', comparisonId: '' }).status, 'drop')

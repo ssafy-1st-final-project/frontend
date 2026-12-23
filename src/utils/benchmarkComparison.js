@@ -139,6 +139,7 @@ export function resolveAutoPair(pick, runs, { selectedId, comparisonId }) {
   if (selectedId !== run.runId || comparisonId) return { status: 'drop' }
   if (isRunning(run)) return { status: 'wait' }
   const base = pick.baseId && runs.find(item => item.runId === pick.baseId)
+  if (base?.settingsHash && isRunning(base)) return { status: 'wait' }
   if (base && compareRuns(base, run).pairs.length) return { status: 'pair', baseId: base.runId, runId: run.runId }
   return { status: 'drop' }
 }
