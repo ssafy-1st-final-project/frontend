@@ -9,7 +9,8 @@ const REASONS = {
   MODEL_FAILED: '모델 호출에 실패했어요.',
   INVALID_OUTPUT: '모델 응답이 형식에 맞지 않아요.',
   CONFLICT: '함께 적용할 수 없는 조건이 있어요.',
-  EVIDENCE_LIMIT: '원문 근거가 없는 조건이 제안의 5%를 넘었어요.',
+  EVIDENCE_LIMIT: '원문 근거 검사에서 탈락한 제안이 5%를 넘었어요.',
+  SCENARIO_EVIDENCE_LIMIT: '같은 예시의 앞선 회차에서 근거 검사 탈락률 5% 초과',
   SCORING_FAILED: '채점에 실패했어요.',
   UNKNOWN_USAGE: '모델 사용량이 확인되지 않았어요.',
   MISSING_INTERPRETATION: '저장된 해석 결과가 없어요.',
@@ -24,6 +25,11 @@ export function reasonText(code) {
 
 export function isRunning(run) {
   return run?.status === 'RUNNING' || run?.status === 'PENDING'
+}
+
+export function runStatus(run) {
+  if (run.status === 'FAILED' && run.items?.some(item => item.status === 'COMPLETED')) return '일부 실패'
+  return STATUS[run.status] ?? run.status
 }
 
 // 전체 번호 목록이 없는 이전 서버에서도 확인된 운영·후보 번호를 선택할 수 있습니다.
@@ -111,7 +117,7 @@ export function shortRunName(run) {
 }
 
 export function runName(run) {
-  return [shortRunName(run), MODES[run.mode], STATUS[run.status], runScope(run)]
+  return [shortRunName(run), MODES[run.mode], runStatus(run), runScope(run)]
     .filter(Boolean).join(' · ')
 }
 
@@ -151,6 +157,10 @@ export function traceLink(url) {
 // 중단 전에 호출을 시작한 항목은 같은 상태라도 추적 ID가 있습니다.
 export function isSkipped(item) {
   return item.status === 'STOPPED' && !item.traceId
+}
+
+export function skipReason(item) {
+  return item.reason === 'SCENARIO_EVIDENCE_LIMIT' ? reasonText(item.reason) : '평가 중단으로 건너뜀'
 }
 
 export function progress(items) {
