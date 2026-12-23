@@ -6,7 +6,8 @@ import { createServer } from 'vite'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import {
-  estimate, initialRun, modelOptions, promptVersionOptions, ratio, runName, runSettings, traceLink,
+  activeRuns, availableModels, estimate, initialRun, modelOptions, promptVersionOptions, ratio, runName, runSettings,
+  traceLink,
 } from '../src/utils/benchmark.js'
 
 const catalog = {
@@ -88,7 +89,33 @@ test('실행 모델의 단가로 견적을 다시 계산하고 없는 모델에 
   assert.ok(Number.isNaN(estimate(catalog, 'LIVE', 1, 1, 'gpt-6.1-sol')))
 })
 
-test('실행 중에는 제출할 수 없고 고정 응답이 기본이다', async () => {
+test('GMS 실평가에서 다른 모델만 선택할 수 있고 완료한 모델은 다시 열린다', async () => {
+  const luna = { ...run, model: 'gpt-6-luna', status: 'RUNNING' }
+  const sol = { ...run, model: 'gpt-6.1-sol', status: 'RUNNING', runId: 'sol' }
+  const models = [{ model: luna.model, estimatedCost: 17 }, { model: sol.model, estimatedCost: 60.64 }]
+  const gms = { ...catalog, model: luna.model, models }
+  const active = activeRuns([luna, run, { ...run, status: 'RUNNING', settingsHash: null }, sol])
+  assert.deepEqual(active, [luna, sol])
+  assert.deepEqual(availableModels(gms, active), [])
+  assert.deepEqual(availableModels(gms, [luna]), [models[1]])
+  assert.deepEqual(availableModels(gms, [sol]), [models[0]])
+  assert.deepEqual(availableModels(gms, activeRuns([{ ...sol, status: 'STOPPED' }])), models)
+  for (const other of [{ mode: 'FIXED' }, { mode: 'REPLAY' }, { provider: 'OPENAI' }, { model: 'old' }]) {
+    assert.deepEqual(availableModels(gms, [{ ...luna, ...other }]), [])
+  }
+  const render = running => renderToString(createSSRApp(Setup, {
+    catalog: gms, active: running, open: true, busy: false, submitting: false,
+  }))
+  const one = await render([luna])
+  assert.match(one, /gpt-6.1-sol도 함께 실행/)
+  assert.match(one, /<input(?=[^>]*value="FIXED")[^>]*disabled/)
+  assert.match(one, /<button type="submit"[^>]*disabled/)
+  const both = await render(active)
+  assert.match(both, /<fieldset[^>]*disabled/)
+  assert.match(both, /진행 중인 평가가 끝나면/)
+})
+
+test('접수 중에는 제출할 수 없고 고정 응답이 기본이다', async () => {
   const html = await renderToString(createSSRApp(Setup, { catalog, busy: true, submitting: false }))
   assert.match(html, /<input(?=[^>]+checked)(?=[^>]+value="FIXED")[^>]*>/)
   assert.match(html, /<button type="submit"[^>]*disabled/)

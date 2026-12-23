@@ -51,6 +51,20 @@ export function modelOptions(catalog) {
   return catalog.models ?? [{ model: catalog.model, estimatedCost: catalog.estimates?.INTERPRET }]
 }
 
+// 웹과 CLI가 남긴 실행 중 현재 실행기의 기록만 추적합니다.
+export function activeRuns(runs) {
+  return runs.filter(run => run.settingsHash && isRunning(run))
+}
+
+// GMS 실모델만 다른 모델과 함께 실행할 수 있습니다. 무료 점검과 재생은 단독 실행입니다.
+export function availableModels(catalog, active) {
+  const models = modelOptions(catalog)
+  if (!active.length) return models
+  if (catalog.provider !== 'GMS' || active.some(run => run.provider !== 'GMS' || run.mode !== 'LIVE'
+    || !models.some(option => option.model === run.model))) return []
+  return models.filter(option => !active.some(run => run.model === option.model))
+}
+
 export function estimate(catalog, mode, scenarioCount, repeats, model = catalog.model) {
   if (mode === 'FIXED') return 0
   const price = modelOptions(catalog).find(option => option.model === model)?.estimatedCost

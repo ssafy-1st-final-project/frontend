@@ -8,7 +8,8 @@ import BrandMark from '../components/BrandMark.vue'
 import BenchmarkSetup from '../components/benchmark/BenchmarkSetup.vue'
 import BenchmarkResults from '../components/benchmark/BenchmarkResults.vue'
 import {
-  initialRun, isRunning, MODES, progress, runName, runScope, runStatus, shortRunName, version, versionAndModel,
+  activeRuns, availableModels, initialRun, isRunning, MODES, progress, runName, runScope, runStatus, shortRunName,
+  version, versionAndModel,
 } from '../utils/benchmark'
 import { comparablePartners, resolveAutoPair } from '../utils/benchmarkComparison'
 import { loadAutoPair, saveAutoPair } from '../utils/benchmarkAutoPair'
@@ -47,17 +48,17 @@ function setAutoPair(value) {
 function userPicked() {
   setAutoPair(null)
 }
-let pollTimer
+const pollTimers = new Map()
 let revision = 0
 let catalogRevision = 0
 
 const selected = computed(() => runs.value.find(run => run.runId === selectedId.value))
 const comparison = computed(() => runs.value.find(run => run.runId === comparisonId.value))
 const titles = computed(() => Object.fromEntries((catalog.value?.scenarios ?? []).map(item => [item.id, item.title])))
-// 이전 실행기의 미완료 보관본은 새 서버에서 갱신하거나 재개하지 않습니다.
-const active = computed(() => runs.value.find(run => run.settingsHash && isRunning(run)))
-const activeProgress = computed(() => active.value ? progress(active.value.items) : null)
-const busy = computed(() => submitting.value || Boolean(active.value) || loading.value
+const active = computed(() => activeRuns(runs.value))
+const runningRows = computed(() => active.value.map(run => ({ run, counts: progress(run.items) })))
+const available = computed(() => catalog.value ? availableModels(catalog.value, active.value) : [])
+const busy = computed(() => submitting.value || loading.value
   || catalogLoading.value || Boolean(pending.value))
 // 후보를 고르지 않았을 때 바로 비교할 수 있는 실행을 제안합니다.
 const partners = computed(() => selected.value && !comparisonId.value
@@ -69,6 +70,7 @@ function identity(run) {
 
 // 패널을 열면 선택 상자가 좁아져 실행 상태와 범위는 아래 설명에만 표시합니다.
 function optionLabel(run) {
+  if (!setupOpen.value && isRunning(run)) return [shortRunName(run), runStatus(run), runScope(run)].join(' · ')
   return setupOpen.value ? shortRunName(run) : runName(run)
 }
 
@@ -118,8 +120,9 @@ function clearPending() {
   submitError.value = ''
 }
 
-function showActive() {
-  selectedId.value = active.value.runId
+function showActive(run) {
+  userPicked()
+  selectedId.value = run.runId
   comparisonId.value = ''
 }
 
@@ -145,6 +148,8 @@ function refresh() {
 // 실행 패널을 열고 제목으로 포커스를 옮깁니다.
 async function openSetup() {
   setupOpen.value = true
+  // 다른 모델이 같은 GMS 예산을 쓰고 있으므로 패널을 열 때 잔액을 다시 읽습니다.
+  if (active.value.length) void loadCatalog()
   await nextTick()
   setupHeading.value?.focus()
 }
@@ -175,31 +180,39 @@ async function loadCatalog() {
   }
 }
 
-// 과거 실행을 보고 있는 동안에도 진행 중인 실행 한 건만 갱신합니다.
-function schedulePoll() {
-  if (!active.value || signal.aborted) return
-  const id = active.value.runId
+function stopPolling() {
+  for (const timer of pollTimers.values()) clearTimeout(timer)
+  pollTimers.clear()
+}
+
+// 한 실행이 끝나거나 조회에 실패해도 다른 모델의 조회 주기는 유지합니다.
+function schedulePoll(id) {
+  if (signal.aborted || pollTimers.has(id)) return
   const current = revision
-  pollTimer = setTimeout(async () => {
+  const timer = setTimeout(async () => {
     try {
       const run = await requestRun(id, signal)
       if (signal.aborted || current !== revision) return
+      pollTimers.delete(id)
       runs.value = runs.value.map(value => value.runId === id ? run : value)
-      if (isRunning(run)) schedulePoll()
+      if (isRunning(run)) schedulePoll(id)
       else {
         settleAutoPair()
         await loadCatalog()
       }
     } catch (error) {
-      if (current === revision && !handleAccess(error)) historyError.value = requestMessage(error)
+      if (current !== revision || handleAccess(error)) return
+      pollTimers.delete(id)
+      historyError.value = requestMessage(error)
     }
   }, 1500)
+  pollTimers.set(id, timer)
 }
 
 // 이력 재조회는 GET만 사용합니다. 접수 여부가 불명확한 실행은 자동으로 재요청하지 않습니다.
 async function loadHistory() {
   const current = ++revision
-  clearTimeout(pollTimer)
+  stopPolling()
   loading.value = true
   historyError.value = ''
   try {
@@ -218,11 +231,11 @@ async function loadHistory() {
     }
     if (!selected.value) {
       // 새로고침 뒤에는 기억한 새 실행을 다시 고릅니다.
-      selectedId.value = autoPair?.runId ?? active.value?.runId ?? initialRun(runs.value)?.runId ?? ''
+      selectedId.value = autoPair?.runId ?? active.value[0]?.runId ?? initialRun(runs.value)?.runId ?? ''
       comparisonId.value = ''
     }
     settleAutoPair()
-    schedulePoll()
+    for (const run of active.value) schedulePoll(run.runId)
   } catch (error) {
     if (!handleAccess(error)) historyError.value = requestMessage(error)
   } finally {
@@ -233,6 +246,7 @@ async function loadHistory() {
 // 네트워크 오류 시에는 새 ID로 같은 유료 실행을 중복 접수하지 않습니다.
 async function submit(options) {
   if (busy.value || historyError.value) return
+  if (active.value.length && (options.mode !== 'LIVE' || !available.value.some(item => item.model === options.model))) return
   submitting.value = true
   submitError.value = ''
   try {
@@ -248,8 +262,8 @@ async function submit(options) {
     comparisonId.value = ''
     runs.value = [run, ...runs.value.filter(item => item.runId !== run.runId)]
     // 접수가 끝나면 패널을 닫아 좁은 화면에서도 진행 상황이 바로 보이게 합니다.
-    setupOpen.value = false
-    if (isRunning(run)) schedulePoll()
+    closeSetup()
+    if (isRunning(run)) schedulePoll(run.runId)
     else {
       settleAutoPair()
       await loadCatalog()
@@ -275,7 +289,7 @@ onMounted(() => {
   void loadHistory()
 })
 onBeforeUnmount(() => {
-  clearTimeout(pollTimer)
+  stopPolling()
   controller.abort()
 })
 </script>
@@ -315,13 +329,16 @@ onBeforeUnmount(() => {
                 @click="clearPending">확인했으니 새 실행 준비</button>
       </div>
     </div>
-    <div v-if="active" class="banner running" role="status">
-      <p>
-        <b>{{ active.mode === 'LIVE' ? versionAndModel(active) : version(active) }} {{ MODES[active.mode] }} 실행 중</b>
-        {{ activeProgress.executed }}/{{ active.items.length }} 시작, 완료 {{ activeProgress.COMPLETED }}.
-        끝날 때까지 새 실행을 시작할 수 없습니다.
+    <div v-if="active.length" class="banner running" role="status">
+      <div v-for="{ run, counts } in runningRows" :key="run.runId" class="running-row">
+        <b>{{ run.mode === 'LIVE' ? versionAndModel(run) : version(run) }} {{ MODES[run.mode] }} 실행 중</b>
+        <span>{{ counts.executed }}/{{ run.items.length }} 시작 · 완료 {{ counts.COMPLETED }} · 실패 {{ counts.FAILED }} · 미실행 {{ counts.skipped }}</span>
+        <button v-if="selected !== run" type="button" class="link" @click="showActive(run)">진행 상황 보기</button>
+        <span v-else class="hint">현재 기준</span>
+      </div>
+      <p v-if="available.length && !setupOpen" class="hint">
+        ‘새 평가 실행’에서 {{ available[0].model }}도 함께 실행할 수 있습니다.
       </p>
-      <button v-if="selected !== active" type="button" class="button" @click="showActive">진행 상황 보기</button>
     </div>
 
     <div class="workspace" :class="{ 'with-setup': setupOpen }">
@@ -336,6 +353,7 @@ onBeforeUnmount(() => {
           <button type="button" class="button" @click="loadCatalog">설정 다시 불러오기</button>
         </div>
         <BenchmarkSetup v-else-if="catalog" :catalog="catalog" :busy="busy || !!historyError"
+                        :active="active"
                         :submitting="submitting" :reference="selected ?? null" :open="setupOpen" @start="submit" />
         <p v-else class="hint" role="status">실행 설정을 불러오는 중…</p>
         <p v-if="submitError" class="form-error" role="alert">{{ submitError }}</p>
@@ -384,6 +402,9 @@ onBeforeUnmount(() => {
                   {{ shortRunName(run) }}
                 </button>
               </div>
+              <p v-else-if="active.length && selected?.mode === 'LIVE'" class="identity">
+                평가가 끝나면 같은 예시와 반복 횟수로 실행한 결과를 비교할 수 있습니다.
+              </p>
               <p v-else-if="selected" class="identity">
                 {{ selected.mode === 'LIVE' ? '바로 비교할 기록이 없습니다. 같은 예시와 반복 횟수로 한 번 더 실행하세요.'
                   : `${MODES[selected.mode] ?? selected.mode} 결과는 성능 비교에 쓰지 않습니다.` }}
@@ -436,7 +457,13 @@ h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
 .banner.pending { border-color: rgb(180 35 24 / 35%); background: #fdf3f1; }
 .banner-title { color: var(--error); font-size: 14px; font-weight: 800; }
 .banner code { font-family: ui-monospace, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
-.banner.running { border-left: 4px solid var(--lane-candidate); }
+.banner.running { display: grid; justify-content: stretch; border-left: 4px solid var(--lane-candidate); }
+.running-row {
+  display: grid; grid-template-columns: minmax(235px, 1fr) 2fr 96px; gap: 4px 16px;
+  align-items: center; font-variant-numeric: tabular-nums;
+}
+.running-row > :last-child { justify-self: end; }
+.running-row + .running-row { border-top: 1px solid var(--line); padding-top: 8px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
@@ -495,6 +522,8 @@ select {
   .with-setup .setup-panel { position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 760px) {
+  .running-row { grid-template-columns: 1fr; justify-items: start; }
+  .running-row > :last-child { justify-self: start; }
   .compare-page { padding: 0 12px 28px; }
   .panel { padding: 14px; }
   .lanes { grid-template-columns: minmax(0, 1fr); }
