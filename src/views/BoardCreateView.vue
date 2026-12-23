@@ -52,7 +52,7 @@ const durationMinutes = computed(() => dayStart.value && dayEnd.value ? toMinute
 const durationLabel = computed(() => {
   const hours = Math.floor(durationMinutes.value / 60)
   const minutes = durationMinutes.value % 60
-  return [hours ? `${hours}시간` : '', minutes ? `${minutes}분` : ''].filter(Boolean).join(' ')
+  return `${String(hours).padStart(2, '0')}시간 ${String(minutes).padStart(2, '0')}분`
 })
 // 활동 시간 막대에 표시할 시작·종료 위치를 하루 대비 비율로 계산합니다.
 const timeTrack = computed(() => ({

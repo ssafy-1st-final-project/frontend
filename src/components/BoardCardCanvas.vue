@@ -14,6 +14,7 @@ const props = defineProps({
   cursors: { type: Map, required: true },
   members: { type: Map, required: true },
   editingId: { type: Number, default: null },
+  openOnClick: { type: Boolean, default: false },
   formOpen: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
   pendingMove: { type: Object, default: null },
@@ -222,6 +223,7 @@ function finishMove({ node }) {
           :style="{ '--tilt': ['-2deg', '3deg', '-1deg'][data.card.cardId % 3] }"
           :class="{ editing: data.card.cardId === editingId, proposed: data.proposed,
                     'selected-candidate': candidateIds?.has(data.card.cardId) }"
+          @click="openOnClick && emit('edit-card', data.card, $event.currentTarget.querySelector('.edit-card'))"
           @dblclick.stop="!candidateIds && emit('edit-card', data.card, $event.currentTarget.querySelector('.edit-card'))"
         >
           <template v-if="candidateIds">
@@ -260,8 +262,8 @@ function finishMove({ node }) {
                   class="button quiet edit-card"
                   type="button"
                   :aria-label="`${data.card.nameDesc || data.card.category} 카드 수정`"
-                  :disabled="busy || (formOpen && !editingId)"
-                  @click="emit('edit-card', data.card, $event.currentTarget)"
+                  :disabled="busy || (formOpen && !editingId && !openOnClick)"
+                  @click.stop="emit('edit-card', data.card, $event.currentTarget)"
                 >수정</button>
                 <button
                   class="button quiet delete-card"

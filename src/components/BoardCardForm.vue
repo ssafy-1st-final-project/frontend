@@ -230,7 +230,7 @@ onMounted(focusCategory)
   font: inherit;
 }
 .field textarea[aria-invalid='true'] { border-color: var(--error); }
-.card-panel-footer { flex: none; padding-inline: 16px; border-top: 1px solid var(--line); }
+.card-panel-footer { flex: none; padding: 12px 16px; border-top: 1px solid var(--line); }
 .card-panel-footer .form-error { margin-bottom: 8px; overflow-wrap: anywhere; }
 .card-panel-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 

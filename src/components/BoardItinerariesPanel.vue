@@ -9,7 +9,7 @@ const props = defineProps({
   boardId: { type: Number, required: true },
   draft: { type: Object, default: null },
 })
-const emit = defineEmits(['back', 'close', 'access-error'])
+const emit = defineEmits(['back', 'close', 'access-error', 'show-history'])
 const heading = useTemplateRef('heading')
 const itinerary = shallowRef(props.draft)
 const items = shallowRef([])
@@ -62,6 +62,11 @@ async function loadHistory(item = null) {
 }
 
 // 확정 응답은 ID와 상태만 반환하므로 보여 주던 방문 순서와 카드 정보는 유지합니다.
+function showHistory() {
+  emit('show-history')
+  loadHistory()
+}
+
 async function confirmDraft() {
   if (!isDraft.value || pending.value || needsRecalculation.value) return
   pending.value = 'confirm'
@@ -134,7 +139,7 @@ onBeforeUnmount(() => controller.abort())
         </template>
         <template v-else>
           <button v-if="itinerary || selected" class="button quiet" type="button"
-                  :disabled="Boolean(pending)" @click="loadHistory()">확정 이력</button>
+                  :disabled="Boolean(pending)" @click="showHistory">확정 이력</button>
           <button class="button primary" type="button" @click="emit('close')">보드로</button>
         </template>
       </div>

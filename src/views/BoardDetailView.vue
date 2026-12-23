@@ -155,6 +155,11 @@ function openCandidates() {
 }
 
 // 이력은 현재 카드가 전부 삭제된 보드에서도 열 수 있습니다.
+function openHistory() {
+  candidateActions.close();
+  isHistoryOpen.value = true;
+}
+
 async function closePlanning() {
   const fromHistory = isHistoryOpen.value;
   isHistoryOpen.value = false;
@@ -179,6 +184,7 @@ function openCardForm() {
 }
 
 function editCard(card, trigger) {
+  if (isHistoryOpen.value) isHistoryOpen.value = false;
   if (
     (isCardFormOpen.value && !editingCard.value) ||
     isSavingCard.value ||
@@ -254,6 +260,9 @@ async function submitCardDeletion() {
 }
 
 function dismissDetail(event) {
+  if (isHistoryOpen.value && !event.target.closest(".itinerary-panel, .travel-card")) {
+    isHistoryOpen.value = false;
+  }
   if (
     editingCard.value &&
     !isSavingCard.value &&
@@ -952,7 +961,7 @@ onBeforeUnmount(() => {
             isSavingCard ||
             isCandidatesOpen
           "
-          @click="isHistoryOpen = true"
+          @click="openHistory"
         >
           확정 이력
         </button>
@@ -1020,6 +1029,7 @@ onBeforeUnmount(() => {
         :cards="board.cards"
         :members="members"
         :editing-id="editingCard?.cardId"
+        :open-on-click="isHistoryOpen"
         :form-open="isCardFormOpen || isArrangementOpen || isPlanningOpen"
         :arrangement-preview="arrangementPreview"
         :candidate-ids="
@@ -1130,10 +1140,12 @@ onBeforeUnmount(() => {
         @close="closeArrangement"
       />
       <BoardItinerariesPanel
+        :class="{ 'panel-inset': isHistoryOpen }"
         v-if="isItineraryOpen"
         :key="board.boardId"
         :board-id="board.boardId"
         :draft="candidateItinerary"
+        @show-history="openHistory"
         @access-error="redirectForBoardAccess"
         @back="candidateActions.backToConditions"
         @close="closePlanning"
@@ -1162,6 +1174,7 @@ onBeforeUnmount(() => {
         @close="closePlanning"
       />
       <BoardCardForm
+        class="panel-inset"
         v-if="isCardFormOpen"
         :key="
           editingCard ? `${editingCard.cardId}-${editingCard.version}` : 'new'
@@ -1463,6 +1476,10 @@ onBeforeUnmount(() => {
 }
 .workspace-content.with-card-form {
   grid-template-columns: minmax(0, 1fr) 340px;
+}
+.workspace-content > .panel-inset { margin: 0 12px 12px 0; }
+@media (max-width: 680px) {
+  .workspace-content > .panel-inset { margin-inline: 12px; }
 }
 .workspace-state {
   display: flex;
