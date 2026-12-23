@@ -1,16 +1,14 @@
 <script setup>
 // 비교 가능 여부와 핵심 수치를 먼저 보여 주고 달라진 조건, 전체 지표, 실행 정보, 예시별 결과 순으로 이어 갑니다.
-// 유효한 완료 쌍만 집계하고 실패·미실행과 과거 이력은 원본 상태로 표시합니다.
-import { computed, nextTick, ref } from 'vue'
-import {
-  formatDifference, fraction, isSkipped, progress, ratio, reasonText, STATUS, version,
-} from '../../utils/benchmark'
-import { compareRuns, itemKey, summarize } from '../../utils/benchmarkComparison'
-import { collectChanges, conditionRows, rowKind } from '../../utils/benchmarkConditions'
+// 같은 기준으로 채점한 완료 쌍만 집계하고, 저장 자료로 다시 채점한 경우 원본과 구분합니다.
+import { computed, useTemplateRef } from 'vue'
+import { formatDifference, fraction, progress, ratio, version } from '../../utils/benchmark'
+import { compareRuns, summarize } from '../../utils/benchmarkComparison'
+import { collectChanges } from '../../utils/benchmarkConditions'
 import RunSummary from './RunSummary.vue'
 import ConditionChanges from './ConditionChanges.vue'
 import MetricTable from './MetricTable.vue'
-import CaseDetail from './CaseDetail.vue'
+import BenchmarkCases from './BenchmarkCases.vue'
 
 const props = defineProps({
   run: { type: Object, required: true },
@@ -18,10 +16,7 @@ const props = defineProps({
   // 예시 ID별 제목입니다. 카탈로그를 불러오지 못하면 비어 있습니다.
   titles: { type: Object, default: () => ({}) },
 })
-const errorsOnly = ref(false)
-const changedOnly = ref(false)
-const scenario = ref('')
-const openKey = ref('')
+const cases = useTemplateRef('cases')
 const runs = computed(() => [props.run, props.comparison].filter(Boolean))
 const result = computed(() => props.comparison ? compareRuns(props.run, props.comparison) : null)
 const comparable = computed(() => Boolean(result.value?.pairs.length))
@@ -32,6 +27,7 @@ const pairs = computed(() => {
   return props.run.items.filter(item => item.status === 'COMPLETED').map(item => [item])
 })
 const excluded = computed(() => comparable.value ? props.run.items.length - pairs.value.length : 0)
+const reviewed = computed(() => pairs.value.some(pair => pair.some(item => item.detail?.reconstructed)))
 const detailPairs = computed(() => comparable.value
   ? pairs.value.filter(pair => pair.every(item => item.detail)) : [])
 const changes = computed(() => comparable.value ? collectChanges(runs.value, detailPairs.value) : [])
@@ -40,7 +36,7 @@ const visits = computed(() => {
   return { compared: hashed.length, differ: hashed.filter(([a, b]) => a.scheduleHash !== b.scheduleHash).length }
 })
 
-// 첫 화면에서 두 버전의 차이를 바로 읽도록 핵심 수치 네 개만 고릅니다.
+// 첫 화면에서 두 실행의 차이를 바로 읽도록 핵심 수치 네 개만 고릅니다.
 const figures = computed(() => {
   if (!comparable.value) return []
   const [a, b] = runs.value.map((_, index) => summarize(pairs.value.map(pair => pair[index])))
@@ -80,90 +76,34 @@ const statuses = computed(() => {
     return [{ key: run.runId, lane: i ? 'candidate' : 'base', text: `${i ? '후보' : '기준'} ${version(run)}: ${parts.join(', ')} / ${run.items.length}` }]
   })
 })
-const scenarios = computed(() => [...new Set(runs.value.flatMap(run => run.items.map(item => item.scenarioId)))])
 
-// 양쪽이 완료된 쌍에서 조건 결과와 방문 일정의 차이를 셉니다.
-function pairDifference(items) {
-  if (!items.every(item => item?.status === 'COMPLETED')) return null
-  const known = items.every(item => item.detail)
-  const kinds = known ? conditionRows(runs.value, items).map(rowKind) : []
-  const [a, b] = items
-  return {
-    known,
-    regressed: kinds.filter(kind => kind === '새 오류').length,
-    fixed: kinds.filter(kind => kind === '개선').length,
-    schedule: kinds.filter(kind => kind === 'schedule').length,
-    visits: Boolean(a.scheduleHash && b.scheduleHash && a.scheduleHash !== b.scheduleHash),
-  }
-}
-
-function differs(difference) {
-  return Boolean(difference && (difference.regressed || difference.fixed || difference.schedule || difference.visits))
-}
-
-const rows = computed(() => {
-  if (comparable.value) {
-    const candidates = new Map(props.comparison.items.map(item => [itemKey(item), item]))
-    return props.run.items.map(item => {
-      const items = [item, candidates.get(itemKey(item))]
-      return { key: itemKey(item), sources: runs.value, items, side: '', difference: pairDifference(items) }
-    })
-  }
-  return runs.value.flatMap((run, i) => run.items.map((item, index) => ({
-    key: `${run.runId}/${index}`, sources: [run], items: [item], side: i ? '후보' : '기준', difference: null,
-  })))
+// 같은 버전의 관측값은 프롬프트 변경 효과와 구분합니다.
+const comparisonLabel = computed(() => {
+  const { run, comparison } = props
+  if (run.promptVersion !== comparison.promptVersion) return '모델·설정·입력·정답·채점 기준이 같습니다.'
+  if (run.model === comparison.model) return `같은 프롬프트 ${version(run)} · ${run.model} 재실행 결과`
+  return `같은 프롬프트 ${version(run)} · 기준 ${run.model} → 후보 ${comparison.model}`
 })
-
-function needsAttention(item) {
-  return Boolean(item.reason || item.scoreStatus === 'FAILED' || item.metrics?.missing || item.metrics?.extra
-    || item.metrics?.violation_count || isSkipped(item))
-}
-
-const filtered = computed(() => rows.value.filter(row => {
-  if (scenario.value && row.items[0].scenarioId !== scenario.value) return false
-  if (changedOnly.value && !differs(row.difference)) return false
-  return !errorsOnly.value || row.items.some(item => item && needsAttention(item))
-}))
-
-function describe(item) {
-  if (!item) return '결과 없음'
-  if (isSkipped(item)) return '미실행 · 평가 중단으로 건너뜀'
-  if (item.reason) return `${STATUS[item.status]} · ${reasonText(item.reason)}`
-  if (item.status !== 'COMPLETED' || !item.detail) {
-    return [STATUS[item.status], item.traceId?.slice(0, 8)].filter(Boolean).join(' · ')
-  }
-  return `누락 ${item.metrics.missing} · 잘못 추가 ${item.metrics.extra} · 위반 ${item.metrics.violation_count}`
-}
-
-function roleName(row, i) {
-  return row.side || (i ? '후보' : '기준')
-}
-
-function toggle(key) {
-  openKey.value = openKey.value === key ? '' : key
-}
-
-// 달라진 조건에서 고른 회차를 펼치고 그 위치로 이동합니다.
-async function openCase(key) {
-  errorsOnly.value = false
-  changedOnly.value = false
-  scenario.value = ''
-  openKey.value = key
-  await nextTick()
-  const target = document.getElementById(`case-${key}`)
-  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  target?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
-  target?.querySelector('button')?.focus({ preventScroll: true })
-}
 </script>
 
 <template>
   <div class="results">
-    <div v-if="result" class="verdict" :class="comparable ? 'ok' : 'blocked'" role="status">
+    <p v-if="reviewed" class="review-note">
+      저장된 결과를 다시 채점했습니다. 식사 시간은 방문 시간대로 합쳤습니다. CSV와 Langfuse에는 실행 당시 점수가 남아 있습니다.
+    </p>
+    <div v-if="result" class="verdict" role="status"
+         :class="{ ok: comparable, blocked: !comparable, observed: comparable && result.differences.length }">
       <template v-if="comparable">
-        <p class="verdict-title">
-          <span aria-hidden="true">✓ </span>비교 가능 {{ pairs.length }}/{{ run.items.length }}쌍
-          <small>모델·설정·입력·정답·채점 기준이 같습니다.</small>
+        <div class="verdict-head">
+          <p class="verdict-title">
+            <span aria-hidden="true">✓ </span>비교 가능 {{ pairs.length }}/{{ run.items.length }}쌍
+            <small>{{ comparisonLabel }}</small>
+          </p>
+          <button class="jump" type="button" @click="cases.focusCases()">예시별 결과 보기 ↓</button>
+        </div>
+        <p v-if="result.differences.length" class="differences">
+          <b>{{ result.differences.join('·') }}도 다릅니다.</b>
+          결과 차이를 모델 변경만으로 설명하기 어렵습니다.
         </p>
         <p v-if="excluded" class="excluded">한쪽이 끝나지 않은 {{ excluded }}쌍은 집계에서 뺐습니다.</p>
         <ul v-if="statuses.length" class="statuses">
@@ -191,13 +131,13 @@ async function openCase(key) {
         <ul v-if="statuses.length" class="statuses">
           <li v-for="status in statuses" :key="status.key" :class="status.lane">{{ status.text }}</li>
         </ul>
-        <p v-if="!waiting" class="next">개선 여부는 계산하지 않습니다. 같은 예시·반복 횟수로 실제 모델을 실행한 서로 다른 두 버전을 고르세요.</p>
+        <p v-if="!waiting" class="next">각 실행의 상세는 아래에서 따로 열 수 있습니다. 집계하려면 같은 예시와 반복 횟수로 평가한 실제 모델 실행 두 건을 고르세요.</p>
       </template>
     </div>
 
     <template v-if="comparable">
       <ConditionChanges :runs="runs" :changes="changes" :checked="detailPairs.length" :visits="visits"
-                        :titles="titles" @open-case="openCase" />
+                        :titles="titles" @open-case="cases.openCase($event)" />
       <MetricTable :runs="runs" :pairs="pairs" />
     </template>
 
@@ -209,56 +149,15 @@ async function openCase(key) {
 
     <MetricTable v-if="!comparable && pairs.length" :runs="runs" :pairs="pairs" />
 
-    <section class="cases-section" aria-labelledby="cases-title">
-      <div class="cases-head">
-        <h3 id="cases-title">예시별 결과</h3>
-        <div class="filters">
-          <label><input v-model="errorsOnly" type="checkbox">문제가 있는 결과만</label>
-          <label v-if="comparable"><input v-model="changedOnly" type="checkbox">두 버전 결과가 다른 예시만</label>
-          <select v-model="scenario" aria-label="예시 고르기">
-            <option value="">모든 예시</option>
-            <option v-for="id in scenarios" :key="id" :value="id">{{ id }}{{ titles[id] ? ` ${titles[id]}` : '' }}</option>
-          </select>
-        </div>
-      </div>
-      <p class="hint">문제가 있는 결과: 누락·잘못 추가·제약 위반·실패·미실행·점수 전송 실패. 행을 누르면 메모, 조건, 방문 일정을 펼칩니다.</p>
-      <ul v-if="filtered.length" class="cases">
-        <li v-for="row in filtered" :id="`case-${row.key}`" :key="row.key" :class="{ open: row.key === openKey }">
-          <button type="button" class="case-toggle" :aria-expanded="row.key === openKey"
-                  :aria-controls="`case-body-${row.key}`" @click="toggle(row.key)">
-            <span class="case-name">
-              <b>{{ row.items[0].scenarioId }}</b> {{ row.items[0].repeat }}회차
-              <small v-if="titles[row.items[0].scenarioId]">{{ titles[row.items[0].scenarioId] }}</small>
-            </span>
-            <span class="case-sides">
-              <span v-for="(item, i) in row.items" :key="i" class="side"
-                    :class="[roleName(row, i) === '후보' ? 'candidate' : 'base', { bad: item?.reason }]">
-                <span class="swatch" aria-hidden="true"></span><b>{{ roleName(row, i) }}</b> {{ describe(item) }}
-                <strong v-if="item?.scoreStatus === 'FAILED'" class="bad">점수 전송 실패</strong>
-              </span>
-            </span>
-            <span v-if="row.difference" class="case-diff">
-              <span v-if="row.difference.regressed" class="regressed"><span aria-hidden="true">✕ </span>새 오류 {{ row.difference.regressed }}</span>
-              <span v-if="row.difference.fixed" class="fixed"><span aria-hidden="true">✓ </span>개선 {{ row.difference.fixed }}</span>
-              <span v-if="row.difference.schedule" class="schedule"><span aria-hidden="true">◐ </span>일정 반영만 다름 {{ row.difference.schedule }}</span>
-              <span v-if="row.difference.visits" class="schedule">방문 일정 다름</span>
-              <span v-if="row.difference.known && !differs(row.difference)" class="same">결과 같음</span>
-            </span>
-            <span class="case-open" aria-hidden="true">{{ row.key === openKey ? '접기' : '상세' }}</span>
-          </button>
-          <div v-if="openKey === row.key" :id="`case-body-${row.key}`" class="case-body">
-            <CaseDetail :runs="row.sources" :items="row.items" :side="row.side" />
-          </div>
-        </li>
-      </ul>
-      <p v-else class="empty">조건에 맞는 예시가 없습니다. 필터를 풀어 보세요.</p>
-    </section>
+    <BenchmarkCases ref="cases" :key="comparable ? 'paired' : 'individual'"
+                    :runs="runs" :comparable="comparable" :titles="titles" />
   </div>
 </template>
 
 <style scoped>
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; font-size: 13px; }
-.verdict { display: grid; gap: 6px; padding: 12px 16px; border-radius: 12px; border: 1px solid; }
+.review-note { color: var(--muted); }
+.verdict { container-type: inline-size; display: grid; gap: 6px; padding: 12px 16px; border-radius: 12px; border: 1px solid; }
 .verdict.ok { border-color: rgb(47 122 74 / 35%); background: rgb(47 122 74 / 6%); }
 .verdict.blocked { border-color: rgb(180 35 24 / 30%); background: rgb(180 35 24 / 5%); }
 .verdict-title { font-size: 15px; font-weight: 800; }
@@ -270,10 +169,16 @@ async function openCase(key) {
 .statuses .base { color: var(--lane-base, #6b5a55); }
 .statuses .candidate { color: var(--lane-candidate, #1d5c86); }
 .figures {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 6px 18px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 18px;
   margin: 2px 0 0; padding-top: 8px; border-top: 1px solid rgb(47 122 74 / 20%);
 }
-.figures div { display: grid; gap: 1px; min-width: 0; }
+@container (max-width: 1050px) {
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 510px) {
+  .figures { grid-template-columns: minmax(0, 1fr); }
+}
+.figures div { display: grid; align-content: start; gap: 1px; min-width: 0; }
 .figures dt { color: var(--muted); font-size: 12px; }
 .figures dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; font-variant-numeric: tabular-nums; }
 .figures .base { color: var(--lane-base, #6b5a55); font-weight: 700; }
@@ -286,50 +191,9 @@ async function openCase(key) {
 .next { color: var(--muted); }
 .summaries { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
 
-.cases-section { display: grid; gap: 6px; min-width: 0; }
-.cases-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-h3 { margin: 0 auto 0 0; font-size: 17px; }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-.filters label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.filters input { width: 16px; height: 16px; margin: 0; accent-color: var(--basalt); }
-select {
-  min-height: 32px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px;
-  color: inherit; background: var(--paper); font: inherit;
-}
-.hint { color: var(--muted); font-size: 12px; }
-.cases { margin: 4px 0 0; padding: 0; list-style: none; border-top: 2px solid var(--basalt); }
-.cases > li { border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
-.case-toggle {
-  display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; align-items: baseline; gap: 4px 14px;
-  width: 100%; padding: 10px 8px; border: 0; background: transparent; text-align: left;
-}
-.case-toggle:hover, .open > .case-toggle { background: var(--sky); }
-.case-name small { display: block; color: var(--muted); font-size: 12px; }
-.case-sides { display: grid; gap: 2px; min-width: 0; }
-.side { overflow-wrap: anywhere; }
-.side b { margin-right: 4px; }
-.side.base b { color: var(--lane-base, #6b5a55); }
-.side.candidate b { color: var(--lane-candidate, #1d5c86); }
-.swatch {
-  display: inline-block; width: 8px; height: 8px; margin-right: 5px;
-  border: 2px solid var(--lane-base, #6b5a55); border-radius: 50%;
-}
-.candidate .swatch { border-color: var(--lane-candidate, #1d5c86); background: var(--lane-candidate, #1d5c86); }
-.bad { color: var(--error); }
-strong.bad { margin-left: 6px; }
-.case-diff { display: grid; gap: 2px; justify-items: end; font-weight: 800; white-space: nowrap; }
-.regressed { color: var(--error); }
-.fixed { color: var(--fixed, #2f7a4a); }
-.schedule { color: var(--lane-candidate, #1d5c86); }
-.same { color: var(--muted); font-weight: 500; }
-.case-open { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-.case-body { padding: 12px 8px 22px; }
-.empty { padding: 16px; color: var(--muted); }
-
-@media (max-width: 760px) {
-  .case-toggle { grid-template-columns: minmax(0, 1fr) auto; }
-  .case-sides { grid-column: 1 / -1; grid-row: 2; }
-  .case-diff { grid-column: 1 / -1; grid-row: 3; justify-items: start; display: flex; flex-wrap: wrap; gap: 2px 10px; }
-  .case-open { grid-column: 2; grid-row: 1; }
-}
+.verdict-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.jump { padding: 3px 0; border: 0; background: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.verdict.observed { background: var(--memo, #fff8e8); border-color: var(--line); }
+.verdict.observed .verdict-title { color: var(--basalt); }
+.differences { line-height: 1.6; }
 </style>

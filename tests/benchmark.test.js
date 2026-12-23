@@ -81,7 +81,7 @@ test('실행에 들어간 예시와 반복 횟수를 되돌리고, 기준 실행
     { scenarioId: 'dev02', repeat: 1 }, { scenarioId: 'dev01', repeat: 2 }, { scenarioId: 'dev02', repeat: 2 },
   ] }), { scenarioIds: ['dev02', 'dev01'], repeats: 2 })
   assert.deepEqual(runSettings(null), { scenarioIds: [], repeats: 0 })
-  assert.match(runName({ ...run, items: [row, { ...row, repeat: 2 }] }), /v1 · syntheti · 실제 모델 · 완료 · 예시 1개×2회/)
+  assert.match(runName({ ...run, items: [row, { ...row, repeat: 2 }] }), /v1 · test · syntheti · 실제 모델 · 완료 · 예시 1개×2회/)
 
   const twice = { ...run, items: [row, { ...row, repeat: 2 }] }
   const differs = await renderToString(createSSRApp(Setup, { catalog, busy: false, submitting: false, reference: twice }))
@@ -191,12 +191,41 @@ test('첫 요약은 기준과 후보를 라벨로 구분하고 같은 값이면 
   assert.match(html, /해석 F1.*기준 66.67%.*후보 66.67%.*\(변동 없음\)/s)
 })
 
-test('조건이 다른 실행은 이유를 표시하고 개선 폭을 계산하지 않는다', async () => {
+test('같은 프롬프트로 실행한 두 모델의 설정 차이와 회차별 누락·잘못 추가를 나란히 표시한다', async () => {
+  const day = { type: 'DAY_PIN', cardId: 1, params: { day: 2 }, satisfied: true }
+  const detail = { cards: [{ cardId: 1, nameDesc: '둘째 날' }], expected: [day], extracted: [], visits: [] }
+  const first = { ...row, detail, metrics: { ...row.metrics, missing: 1 } }
+  const second = { ...first, repeat: 2 }
+  const base = { ...run, items: [first, second] }
+  const other = {
+    ...run, runId: 'another', model: 'other', settingsHash: 'new', validatorHash: 'new',
+    methodHash: 'new', scorerHash: 'new',
+    items: [
+      { ...second, model: 'other' },
+      { ...first, model: 'other', detail: { ...detail, extracted: [day, { ...day, params: { day: 1 } }] },
+        metrics: { ...row.metrics, missing: 0, extra: 1 } },
+    ],
+  }
+  const runs = [base, other]
+  const html = await renderToString(createSSRApp(Results, { run: base, comparison: other }))
+  assert.match(html, /비교 가능 2\/2쌍.*같은 프롬프트 v1.*기준 test → 후보 other/s)
+  assert.match(html, /호출 설정·검증기·채점 코드·평가 코드/)
+  assert.doesNotMatch(html, /모델·설정·입력·정답·채점 기준이 같습니다|비교 불가/)
+  const cases = html.slice(html.indexOf('id="cases-title"'))
+  assert.match(cases, /기준 v1 · test.*후보 v1 · other/s)
+  assert.equal(cases.match(/class="case-toggle"/g).length, 2)
+  assert.match(cases, /dev01<\/b> 1회차.*기준.*누락 1 · 잘못 추가 0.*후보.*누락 0 · 잘못 추가 1.*dev01<\/b> 2회차/s)
+  const opened = await renderToString(createSSRApp(Detail, { runs, items: [first, other.items[1]] }))
+  assert.match(opened, /기준 v1 · test.*후보 v1 · other.*둘째 날.*누락.*추출.*추가 안 함.*잘못 추가/s)
+})
+
+test('조건이 다른 실행은 집계를 막고 기준과 후보의 예시 목록을 분리한다', async () => {
   const changed = { ...comparison, solverHash: 'different' }
   const html = await renderToString(createSSRApp(Results, { run, comparison: changed }))
   assert.match(html, /비교 불가.*솔버 설정 다름/s)
   assert.doesNotMatch(html, /%p/)
   assert.doesNotMatch(html, /달라진 조건/)
+  assert.match(html, /aria-label="기준 실행 결과".*case-body-synthetic\/0.*aria-label="후보 실행 결과".*case-body-candidate\/0/s)
 })
 
 test('버전 없는 과거 실행의 실제 ID, 장부 금액, 원본 CSV를 유지한다', async () => {
@@ -232,6 +261,47 @@ test('모의 예시의 원문, 고쳐진 조건, 실제 일정, 양쪽 호출의
   assert.match(html, /traces\/example.*추적 ID<\/dt><dd[^>]*>example<.*hash1.*traces\/second.*추적 ID<\/dt><dd[^>]*>second<.*hash2/s)
   assert.equal(traceLink('javascript:alert(1)'), null)
   assert.equal(traceLink('https://cloud.langfuse.com.example.org/'), null)
+})
+
+test('전체 지표에는 같은 쌍의 실현 가능한 조건 수와 실제 반영 수, 표본 범위와 차이를 표시한다', async () => {
+  const measured = reflected => ({
+    ...row, metrics: { ...row.metrics, achievable_reflected: reflected, achievable_conditions: 2 },
+  })
+  const html = await renderToString(createSSRApp(Metrics, {
+    runs: [run, comparison], pairs: [[measured(2), measured(0)], [row, measured(2)]],
+  }))
+  assert.match(html, /정답 기준 일정 반영률.*75% \(6\/8\).*실현 가능한 조건 기준 반영률.*2쌍 중 1쌍 집계.*100% \(2\/2\).*0% \(0\/2\).*100%p/s)
+  const missing = await renderToString(createSSRApp(Metrics, { runs: [run], pairs: [[row]] }))
+  assert.match(missing, /실현 가능한 조건 기준 반영률.*측정 불가/s)
+})
+
+test('장소별로 제외 사유와 상대편 방문 시각을 맞추고 저장 일정에서 복원한 반영률을 표시한다', async () => {
+  const cards = [{ cardId: 2, placeName: '골막식당' }, { cardId: 6, nameDesc: '제주시청 근처 국밥' }]
+  const detail = { cards, expected: [], extracted: [], visits: [] }
+  const closed = { cardId: 2, reasonCode: 'WINDOW_CONFLICT', reasonText: '영업시간과 겹치는 시간은 60분입니다.' }
+  const unlocated = { cardId: 6, reasonCode: 'NO_LOCATION', reasonText: '위치 미지정' }
+  const visit = { cardId: 2, date: '2027-04-06', arriveAt: '09:10:00', departAt: '11:10:00' }
+  const metrics = { ...row.metrics, reflected: 2, expected_conditions: 6, achievable_reflected: 2, achievable_conditions: 2 }
+  const left = { ...row, metrics, detail: { ...detail, exclusions: [closed, unlocated], reconstructed: true,
+    originalMetrics: { interpretation_f1: 5 / 6 } } }
+  const right = { ...row, detail: { ...detail, exclusions: [unlocated], visits: [visit] } }
+  const html = await renderToString(createSSRApp(Detail, { runs: [run, comparison], items: [left, right] }))
+  assert.match(html, /장소별 제외 사유.*기준 v1 · test.*후보 v2 · test.*골막식당.*60분입니다.*방문.*2027-04-06 09:10–11:10.*제주시청 근처 국밥.*위치 미지정.*위치 미지정/s)
+  assert.match(html, /정답 기준 일정 반영률.*33.33% \(2\/6\).*실현 가능한 조건 기준 반영률.*100% \(2\/2\).*저장된 일정으로 재산출/s)
+  assert.match(html, /실행 당시 해석 F1은 83.33%/)
+  const failed = await renderToString(createSSRApp(Detail, {
+    runs: [run, comparison], items: [left, { ...right, status: 'FAILED', reason: 'CONFLICT' }],
+  }))
+  assert.match(failed, /장소별 제외 사유.*실패 · 일정 없음/s)
+  assert.doesNotMatch(failed, /09:10–11:10/)
+})
+
+test('제외된 장소가 없는 경우와 저장된 제외 사유가 없는 과거 이력을 구분한다', async () => {
+  const detail = { cards: [], expected: [], extracted: [], visits: [] }
+  const empty = { ...row, detail: { ...detail, exclusions: [] } }
+  const html = await renderToString(createSSRApp(Detail, { runs: [run, comparison], items: [empty, { ...row, detail }] }))
+  assert.match(html, /기준 · .*제외된 장소가 없습니다.*후보 · .*제외 사유 기록이 없습니다/s)
+  assert.match(html, /실현 가능한 조건 기준 반영률.*측정 불가/s)
 })
 
 test('조건 충돌로 일정을 만들지 못한 항목의 정답과 추출값은 개선 판단 없이 따로 표시한다', async () => {

@@ -1,8 +1,8 @@
 <script setup>
-// 한 예시·회차에서 카드 메모별 정답·추출 조건과 두 일정의 날짜별 방문을 나란히 대조하고 호출 기록을 연결합니다.
+// 한 예시·회차에서 카드 메모별 조건, 두 일정의 방문과 제외 사유를 대조하고 호출 기록을 연결합니다.
 import { computed } from 'vue'
 import {
-  amount, duration, fraction, isRunning, isSkipped, ratio, reasonText, STATUS, traceLink, version,
+  amount, duration, fraction, isRunning, isSkipped, ratio, reasonText, STATUS, traceLink, versionAndModel,
 } from '../../utils/benchmark'
 import { summarize } from '../../utils/benchmarkComparison'
 import { conditionRows, rowKind } from '../../utils/benchmarkConditions'
@@ -37,7 +37,7 @@ const changedCards = computed(() => new Set(rows.value.filter(row => row.change)
 // 두 일정의 같은 날짜를 한 줄에 맞춥니다.
 const schedule = computed(() => {
   if (!complete.value.length) return null
-  const dates = [...new Set(props.items.flatMap(item => (item.detail?.visits ?? []).map(visit => visit.date)))].sort()
+  const dates = [...new Set(complete.value.flatMap(i => (props.items[i].detail.visits ?? []).map(visit => visit.date)))].sort()
   return dates.map(date => ({
     date,
     cells: props.items.map(item => (item.status === 'COMPLETED' ? item.detail?.visits ?? [] : [])
@@ -46,13 +46,34 @@ const schedule = computed(() => {
   }))
 })
 
+// 같은 카드를 기준으로 한쪽의 제외 사유와 다른 쪽의 실제 방문을 맞춥니다.
+const exclusions = computed(() => {
+  const ids = new Set(complete.value.flatMap(i => (props.items[i].detail.exclusions ?? []).map(row => row.cardId)))
+  const byId = new Map(cards.value.map(card => [card.cardId, card]))
+  return [...ids].map(id => {
+    const card = byId.get(id)
+    return {
+      id, name: card?.placeName || card?.nameDesc || `카드 ${id}`,
+      cells: props.items.map(item => {
+        if (item.status !== 'COMPLETED') return { note: `${statusOf(item)} · 일정 없음` }
+        const exclusion = item.detail?.exclusions?.find(row => row.cardId === id)
+        if (exclusion) return { reason: exclusion.reasonText || exclusion.reasonCode || '제외 사유 기록 없음' }
+        const visit = item.detail?.visits?.find(row => row.cardId === id)
+        return visit ? { visit } : { note: '제외 사유 기록 없음' }
+      }),
+    }
+  })
+})
+
 const scores = computed(() => props.items.map(item => {
   const m = item.metrics
-  if (m?.delivered == null && m?.preference_satisfaction == null) return null
+  if (item.status !== 'COMPLETED' || (m?.delivered == null && m?.preference_satisfaction == null
+    && m?.achievable_conditions == null)) return null
   return {
     f1: ratio(m.interpretation_f1 ?? summarize([item]).f1),
     fulfillment: fraction(m.satisfied, m.delivered, m.condition_satisfaction),
     preference: fraction(m.reflected, m.expected_conditions, m.preference_satisfaction),
+    achievable: fraction(m.achievable_reflected, m.achievable_conditions),
   }
 }))
 
@@ -83,14 +104,14 @@ function hasOtherSchedule(run, item) {
   <div class="detail">
     <section v-if="groups.length" class="block" aria-label="메모와 조건">
       <h4>메모와 조건</h4>
-      <p class="hint">정답 조건과 각 버전이 읽어 낸 조건을 카드별로 맞춰 봅니다. 일정 반영은 최종 일정이 그 조건을 지켰는지입니다.</p>
+      <p class="hint">카드별로 정답과 모델이 추출한 조건을 대조합니다. 일정 반영은 최종 일정이 그 조건을 지켰는지 보여 줍니다.</p>
       <div class="table-wrap">
         <table class="conditions">
           <thead>
             <tr>
               <th scope="col">조건</th>
               <th v-for="i in complete" :key="i" scope="col" :class="laneOf(i)">
-                <span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ version(runs[i]) }}
+                <span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ versionAndModel(runs[i]) }}
               </th>
             </tr>
           </thead>
@@ -133,23 +154,25 @@ function hasOtherSchedule(run, item) {
     <section v-if="schedule" class="block" aria-label="방문 일정">
       <h4>방문 일정</h4>
       <p v-if="changedCards.size" class="hint">
-        <span class="flag" aria-hidden="true">●</span> 표시는 두 버전의 조건 해석이 달라진 카드입니다.
+        <span class="flag" aria-hidden="true">●</span> 표시는 두 실행의 조건 해석이 달라진 카드입니다.
       </p>
       <div class="schedule" :style="{ '--columns': items.length }">
         <div class="schedule-head">
           <p v-for="(item, i) in items" :key="runs[i].runId" :class="laneOf(i)">
-            <span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ version(runs[i]) }}
-            <small v-if="hasOtherSchedule(runs[i], item)">같은 버전의 다른 회차와 일정이 다름</small>
+            <span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ versionAndModel(runs[i]) }}
+            <small v-if="hasOtherSchedule(runs[i], item)">같은 실행의 다른 회차와 일정이 다름</small>
           </p>
         </div>
-        <p v-if="!schedule.length" class="none">어느 쪽에도 방문 일정이 없습니다.</p>
+        <p v-if="!schedule.length" class="none">방문 일정이 없습니다.</p>
         <div v-for="day in schedule" :key="day.date" class="day">
           <p class="date">{{ day.date }}</p>
           <div class="cells">
             <ol v-for="(visits, i) in day.cells" :key="i" :class="laneOf(i)"
-                :data-lane="`${roleOf(i)} ${version(runs[i])}`"
-                :aria-label="`${roleOf(i)} ${version(runs[i])} ${day.date}`">
-              <li v-if="!visits.length" class="none">{{ items[i].status === 'COMPLETED' ? '방문 없음' : '일정 없음' }}</li>
+                :data-lane="`${roleOf(i)} ${versionAndModel(runs[i])}`"
+                :aria-label="`${roleOf(i)} ${versionAndModel(runs[i])} ${day.date}`">
+              <li v-if="!visits.length" class="none">
+                {{ items[i].status !== 'COMPLETED' ? '일정 없음' : items[i].detail ? '방문 없음' : '방문 기록 없음' }}
+              </li>
               <li v-for="visit in visits" :key="visit.cardId" :class="{ changed: changedCards.has(visit.cardId) }">
                 <time>{{ visit.arriveAt.slice(0, 5) }}–{{ visit.departAt.slice(0, 5) }}</time>
                 <span>{{ visitName(visit.cardId) }}</span>
@@ -161,12 +184,50 @@ function hasOtherSchedule(run, item) {
       </div>
     </section>
 
+    <section v-if="schedule" class="block" aria-label="장소별 제외 사유">
+      <h4>장소별 제외 사유</h4>
+      <div v-if="exclusions.length" class="table-wrap">
+        <table class="exclusions">
+          <thead>
+            <tr>
+              <th scope="col">장소 또는 메모</th>
+              <th v-for="(run, i) in runs" :key="run.runId" scope="col" :class="laneOf(i)">
+                <span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ versionAndModel(run) }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="entry in exclusions" :key="entry.id">
+              <th scope="row">{{ entry.name }}</th>
+              <td v-for="(cell, i) in entry.cells" :key="runs[i].runId">
+                <template v-if="cell.visit">
+                  <b>방문</b> {{ cell.visit.date }} {{ cell.visit.arriveAt.slice(0, 5) }}–{{ cell.visit.departAt.slice(0, 5) }}
+                </template>
+                <span v-else-if="cell.note" class="muted">{{ cell.note }}</span>
+                <template v-else>{{ cell.reason }}</template>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <template v-else>
+        <p v-for="i in complete" :key="i" class="muted">
+          <template v-if="items.length > 1">{{ roleOf(i) }} · </template>
+          {{ items[i].detail.exclusions ? '제외된 장소가 없습니다.' : '제외 사유 기록이 없습니다.' }}
+        </p>
+      </template>
+    </section>
+
     <section class="block calls" aria-label="호출 결과">
       <h4>호출 결과</h4>
+      <p v-if="schedule" class="hint">
+        실현 가능한 조건의 수는 한 일정에서 함께 지킬 수 있는 정답 조건의 최대 개수입니다.
+        장소별로 날짜·시간대·날씨·체류 시간을 모두 지킨 방문만 셉니다.
+      </p>
       <div class="columns">
         <article v-for="(item, i) in items" :key="runs[i].runId" :class="laneOf(i)">
           <header>
-            <b><span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ version(runs[i]) }} · {{ statusOf(item) }}</b>
+            <b><span class="swatch" aria-hidden="true"></span>{{ roleOf(i) }} {{ versionAndModel(runs[i]) }} · {{ statusOf(item) }}</b>
             <a v-if="traceLink(item.traceUrl)" :href="traceLink(item.traceUrl)" target="_blank" rel="noopener noreferrer">
               Langfuse 기록 열기
             </a>
@@ -184,13 +245,22 @@ function hasOtherSchedule(run, item) {
             </p>
           </template>
           <p v-if="!isRunning(item) && !isSkipped(item)" class="muted">
-            {{ item.model }}, {{ amount(item.cost, runs[i].unit) }}, {{ duration(item.latencyMs) }}
+            <template v-if="item.model && item.model !== runs[i].model">{{ item.model }}, </template>
+            {{ amount(item.cost, runs[i].unit) }}, {{ duration(item.latencyMs) }}
           </p>
           <dl v-if="scores[i]" class="scores">
             <div><dt>해석 F1</dt><dd>{{ scores[i].f1 }}</dd></div>
             <div><dt>전달된 조건 충족률</dt><dd>{{ scores[i].fulfillment }}</dd></div>
             <div><dt>정답 기준 일정 반영률</dt><dd>{{ scores[i].preference }}</dd></div>
+            <div><dt>실현 가능한 조건 기준 반영률</dt><dd>{{ scores[i].achievable }}</dd></div>
           </dl>
+          <p v-if="item.detail?.reconstructed" class="hint">
+            식사 시간을 방문 시간대로 합쳐 다시 채점했습니다.
+            <template v-if="item.detail.originalMetrics?.interpretation_f1 != null">
+              실행 당시 해석 F1은 {{ ratio(item.detail.originalMetrics.interpretation_f1) }}입니다.
+            </template>
+            반영률과 제외 사유는 저장된 일정으로 재산출했습니다.
+          </p>
           <details v-if="item.traceId || item.promptHash || item.inputHash">
             <summary>호출 ID와 해시</summary>
             <dl class="hashes">
@@ -215,7 +285,7 @@ function hasOtherSchedule(run, item) {
 .block { display: grid; gap: 6px; min-width: 0; }
 h4 { margin: 0; font-size: 15px; }
 h5 { margin: 6px 0 0; font-size: 13px; }
-.hint { color: var(--muted); font-size: 12px; }
+.hint { color: var(--muted); font-size: 12px; word-break: keep-all; }
 .muted { color: var(--muted); }
 .warn, .wrong { color: var(--error); }
 .warn { font-weight: 700; }
@@ -228,14 +298,15 @@ h5 { margin: 6px 0 0; font-size: 13px; }
 .candidate .swatch { background: currentColor; }
 
 .table-wrap { overflow-x: auto; }
-.conditions { width: 100%; border-collapse: collapse; text-align: left; }
-.conditions th, .conditions td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.conditions thead th { border-bottom: 2px solid var(--basalt); font-weight: 800; white-space: nowrap; }
-.conditions thead th:first-child { color: var(--muted); }
+.conditions, .exclusions { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { border-bottom: 2px solid var(--basalt); font-weight: 800; }
+thead th:first-child { color: var(--muted); }
+.conditions thead th:not(:first-child) { width: 32%; }
 .card-row th { padding-top: 12px; background: var(--memo, #fff8e8); border-bottom-color: transparent; color: var(--basalt); }
 .card-row .memo { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
 .card-row small { margin-left: 8px; color: var(--muted); font-weight: 500; }
-tbody th[scope='row'] { min-width: 160px; font-weight: 500; }
+.conditions tbody th[scope='row'] { min-width: 160px; font-weight: 500; }
 .label { display: block; font-weight: 700; }
 tbody th small { color: var(--muted); font-size: 12px; }
 .change { margin-left: 6px; font-size: 12px; }
@@ -257,12 +328,16 @@ tbody th small { color: var(--muted); font-size: 12px; }
 .schedule-head small { display: block; color: var(--basalt); font-size: 12px; font-weight: 500; }
 .day { padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
 .date { margin-bottom: 4px; color: var(--muted); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.cells ol { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--basalt); }
+.cells ol { display: grid; align-content: start; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--basalt); }
 .cells li { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 2px 6px; border-radius: 6px; }
 .cells li.changed { background: var(--memo, #fff8e8); font-weight: 700; }
 .cells time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .none { color: var(--muted); }
 .flag { color: #c98a00; }
+
+.exclusions { table-layout: fixed; min-width: 400px; word-break: keep-all; overflow-wrap: anywhere; }
+.exclusions thead th:first-child { width: 22%; }
+.exclusions td { font-variant-numeric: tabular-nums; }
 
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
 .columns article { display: grid; align-content: start; gap: 4px; padding: 10px 12px; border-top: 3px solid currentColor; background: rgb(248 236 227 / 45%); border-radius: 0 0 10px 10px; }
@@ -273,7 +348,7 @@ tbody th small { color: var(--muted); font-size: 12px; }
 .scores { display: grid; gap: 2px; margin: 4px 0 0; }
 .scores div { display: flex; justify-content: space-between; gap: 10px; }
 .scores dt { color: var(--muted); }
-.scores dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; }
+.scores dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 details summary { width: fit-content; color: var(--muted); font-weight: 700; cursor: pointer; }
 .hashes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 4px 0 0; font-size: 12px; }
 .hashes dt { font-weight: 700; }

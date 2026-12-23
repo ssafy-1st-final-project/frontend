@@ -1,7 +1,7 @@
 // 비교 가능성, 분모 합산, 같은 예시·반복에서 고쳐진 조건과 새 오류를 검증합니다.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { comparablePartners, compareRuns, resolveAutoPair, summarize } from '../src/utils/benchmarkComparison.js'
+import { comparablePartners, compareRuns, resolveAutoPair, summarize, summarizeAchievable } from '../src/utils/benchmarkComparison.js'
 import { collectChanges, conditionRows, rowKind } from '../src/utils/benchmarkConditions.js'
 
 const run = {
@@ -17,6 +17,17 @@ const candidate = {
   ...run, runId: 'candidate', promptVersion: 2, promptHash: 'hash2',
   items: run.items.toReversed().map(item => ({ ...item, promptHash: 'hash2' })),
 }
+const rerun = { ...run, runId: 'rerun' }
+const otherModel = {
+  ...run, runId: 'other-model', model: 'other',
+  items: run.items.toReversed().map(item => ({ ...item, model: 'other' })),
+}
+
+test('입력과 해시가 같아도 한쪽만 시간대 통합 기준으로 재채점됐으면 합산하지 않는다', () => {
+  const reviewed = source => ({ ...source, items: source.items.map(item => ({ ...item, detail: { reconstructed: true } })) })
+  assert.deepEqual(compareRuns(run, reviewed(otherModel)).reasons, ['한쪽만 현재 기준으로 재채점됨'])
+  assert.equal(compareRuns(reviewed(run), reviewed(otherModel)).pairs.length, run.items.length)
+})
 
 test('응답 순서에 상관없이 같은 예시 ID와 반복 번호를 연결하고 한쪽이 실패한 쌍만 제외한다', () => {
   const right = structuredClone(candidate)
@@ -29,16 +40,60 @@ test('응답 순서에 상관없이 같은 예시 ID와 반복 번호를 연결�
   assert.deepEqual(pairs[1], [run.items[1], right.items[2]])
 })
 
-test('버전·출처·모델 설정·입력·정답·검증기·솔버·채점 기준과 반복 집합이 맞지 않으면 비교하지 않는다', () => {
+test('같은 버전의 재실행과 모델별 실행을 모두 예시·회차에 맞춰 비교한다', () => {
+  for (const right of [rerun, otherModel]) {
+    const { pairs, reasons, differences } = compareRuns(run, right)
+    assert.deepEqual(reasons, [])
+    assert.deepEqual(differences, [])
+    assert.deepEqual(pairs.map(([a, b]) => [a.scenarioId, a.repeat, b.scenarioId, b.repeat, a.model, b.model]),
+      run.items.map(item => [item.scenarioId, item.repeat, item.scenarioId, item.repeat, run.model, right.model]))
+  }
+})
+
+test('모델과 함께 달라진 호출 설정·검증기·채점 및 평가 코드를 알리고 같은 모델에서는 차이를 차단한다', () => {
+  const changes = { settingsHash: 's2', validatorHash: 'v2', scorerHash: 'c2', methodHash: 'm2' }
+  const right = { ...otherModel, ...changes }
+  const result = compareRuns(run, right)
+  assert.deepEqual(result.reasons, [])
+  assert.deepEqual(result.differences, ['호출 설정', '검증기', '채점 코드', '평가 코드'])
+  assert.equal(result.pairs.length, run.items.length)
+  assert.deepEqual(compareRuns(right, run).differences, result.differences)
+  const blocked = compareRuns(run, { ...rerun, ...changes })
+  assert.deepEqual(blocked.pairs, [])
+  assert.deepEqual(blocked.reasons, result.differences.map(label => `${label} 다름`))
+})
+
+test('같은 버전의 모델 비교에서도 필수 기록이 빠지거나 비교 조건이 어긋나면 집계하지 않는다', () => {
+  const changedItem = fields => ({ items: [{ ...otherModel.items[0], ...fields }, ...otherModel.items.slice(1)] })
+  const cases = [
+    [{ runId: run.runId }, '같은 실행 ID'], [{ runId: null }, '실행 ID 기록 없음'],
+    [{ promptName: 'other' }, '프롬프트 이름'], [{ promptHash: 'other' }, '같은 버전의 프롬프트 해시'],
+    [{ promptSource: 'FIXED' }, 'Langfuse'], [{ mode: 'REPLAY' }, '재생'], [{ status: 'PENDING' }, '실행 중'],
+    [{ model: null }, '모델 기록 없음'], [{ provider: 'OPENAI' }, '제공자'], [{ unit: 'USD' }, '비용 단위'],
+    [{ settingsHash: null }, '호출 설정'], [{ validatorHash: null }, '검증기'],
+    [{ scorerHash: null }, '채점 코드'], [{ methodHash: null }, '평가 코드'],
+    [{ solverHash: 'other' }, '솔버 설정'], [{ standardsHash: 'other' }, '채점 기준'],
+    [changedItem({ model: run.model }), '실행 모델'], [changedItem({ promptHash: null }), '해시 누락'],
+    [changedItem({ inputHash: 'other' }), '입력'], [changedItem({ answerHash: 'other' }), '정답'],
+    [changedItem({ repeat: 1 }), '중복'], [{ items: otherModel.items.slice(1) }, '반복 횟수'],
+  ]
+  for (const [fields, reason] of cases) {
+    const result = compareRuns(run, { ...otherModel, ...fields })
+    assert.deepEqual(result.pairs, [])
+    assert.ok(result.reasons.some(message => message.includes(reason)), reason)
+  }
+})
+
+test('다른 버전은 출처·모델 설정·입력·정답·검증기·솔버·채점 기준과 반복 집합이 맞아야 비교한다', () => {
   const changed = (fields) => ({ ...candidate, ...fields })
   const alteredItem = fields => changed({ items: [{ ...candidate.items[0], ...fields }, ...candidate.items.slice(1)] })
   const cases = [
     [changed({ runId: 'base' }), '같은 실행 ID'],
-    [changed({ promptVersion: null }), '버전 기록 없음'], [changed({ promptVersion: 1 }), '같은 버전'],
+    [changed({ promptVersion: null }), '버전 기록 없음'],
     [changed({ promptSource: 'BUILTIN' }), 'Langfuse'], [changed({ promptHash: '' }), 'Langfuse'],
     [changed({ mode: 'REPLAY' }), '재생'], [changed({ mode: 'FIXED' }), '고정'],
     [changed({ status: 'RUNNING' }), '실행 중'], [changed({ provider: 'OPENAI' }), '제공자'],
-    [changed({ unit: 'USD' }), '비용 단위'], [changed({ model: 'other' }), '모델'],
+    [changed({ unit: 'USD' }), '비용 단위'], [{ ...otherModel, promptVersion: 2 }, '모델 다름'],
     [changed({ settingsHash: 'different' }), '호출 설정'], [changed({ solverHash: 'other' }), '솔버'],
     [changed({ validatorHash: 'different' }), '검증기'], [changed({ standardsHash: 'different' }), '채점 기준'],
     [changed({ methodHash: null }), '평가 코드'], [changed({ scorerHash: 'different' }), '채점 코드'],
@@ -76,6 +131,24 @@ test('행별 비율의 평균 대신 분자와 분모를 각각 합산하고 비
   assert.equal(empty.fulfillment, null)
   assert.equal(empty.preference, null)
   assert.equal(empty.evidence, null)
+})
+
+test('실현 가능한 조건 수가 일치하고 양쪽 모두 측정한 쌍만 분자와 분모에 합산한다', () => {
+  const score = (reflected, possible) => ({
+    status: 'COMPLETED', metrics: { achievable_reflected: reflected, achievable_conditions: possible },
+  })
+  const missing = { status: 'COMPLETED', metrics: {} }
+  const pairs = [
+    [score(2, 2), { ...score(0, 2), detail: { reconstructed: true } }], [score(1, 3), score(2, 3)],
+    [{ ...score(1, 1), detail: { reconstructed: true } }, missing], [score(0, 0), score(0, 0)],
+    [score(2, 2), score(2, 3)], [{ ...score(2, 2), status: 'FAILED' }, score(2, 2)],
+  ]
+  assert.deepEqual(summarizeAchievable(pairs), [
+    { measured: 2, reflected: 3, possible: 5, rate: 3 / 5, reconstructed: false },
+    { measured: 2, reflected: 2, possible: 5, rate: 2 / 5, reconstructed: true },
+  ])
+  assert.equal(summarizeAchievable([[score(0, 0)], [missing]])[0].rate, null)
+  assert.equal(summarizeAchievable([[score(0, 2)], [missing]])[0].rate, 0)
 })
 
 test('모델이 맞힌 조건과 일정 반영을 구분하고 새로 틀린 날짜·잘못 추가한 조건·반복 차이를 함께 찾는다', () => {
@@ -137,10 +210,9 @@ test('추출 정오는 같고 일정 반영만 다르면 schedule로 구분하�
   assert.deepEqual(changes.map(change => [change.kind, change.satisfied]), [['schedule', [false, true]]])
 })
 
-test('바로 비교할 수 있는 실행만 제안하고 자기 자신과 무료 점검은 제외한다', () => {
+test('같은 버전도 비교 대상으로 제안하고 자기 자신과 무료 점검은 제외한다', () => {
   const fixed = { ...candidate, runId: 'fixed', mode: 'FIXED' }
-  const same = { ...candidate, runId: 'same', promptVersion: 1, promptHash: 'hash1' }
-  assert.deepEqual(comparablePartners(run, [run, candidate, fixed, same]).map(item => item.runId), ['candidate'])
+  assert.deepEqual(comparablePartners(run, [run, otherModel, candidate, fixed, rerun]), [otherModel, candidate, rerun])
   assert.deepEqual(comparablePartners(null, [run, candidate]), [])
 })
 
@@ -154,7 +226,12 @@ test('새 실행이 끝나 기준과 비교할 수 있을 때만 기준을 유�
   // 사용자가 다른 기록이나 후보를 고르면 덮어쓰지 않습니다.
   assert.equal(resolveAutoPair(pick, [candidate, run], { selectedId: 'base', comparisonId: '' }).status, 'drop')
   assert.equal(resolveAutoPair(pick, [candidate, run], { selectedId: 'candidate', comparisonId: 'base' }).status, 'drop')
-  // 첫 실행, 고정 응답, 같은 버전, 반복 불일치는 새 실행만 보여 줍니다.
+  for (const sameVersion of [rerun, otherModel]) {
+    const next = { runId: sameVersion.runId, baseId: run.runId }
+    assert.deepEqual(resolveAutoPair(next, [sameVersion, run], { selectedId: sameVersion.runId, comparisonId: '' }),
+      { status: 'pair', ...next })
+  }
+  // 첫 실행, 고정 응답, 프롬프트 해시나 반복 불일치는 새 실행만 보여 줍니다.
   assert.equal(resolveAutoPair({ runId: 'candidate', baseId: null }, [candidate, run], fresh).status, 'drop')
   for (const changed of [{ mode: 'FIXED' }, { promptVersion: 1, promptHash: 'hash1' }, { items: candidate.items.slice(1) }]) {
     assert.equal(resolveAutoPair(pick, [{ ...candidate, ...changed }, run], fresh).status, 'drop')
