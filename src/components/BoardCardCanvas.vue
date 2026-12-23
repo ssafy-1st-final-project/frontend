@@ -50,7 +50,7 @@ function schedulePointer() {
   publishTimer = setTimeout(() => {
     publishTimer = null
     publishPointer()
-  }, 80)
+  }, 40)
 }
 
 function trackPointer(event) {
@@ -291,15 +291,17 @@ function finishMove({ node }) {
     </VueFlow>
     <div v-if="$slots.empty" class="empty-overlay"><slot name="empty" /></div>
     <MemberCursor v-for="cursor in visibleCursors" :key="cursor.member.memberId" class="canvas-cursor"
+                  :class="{ 'remote-cursor': cursor.member.memberId !== props.myMemberId }"
                   :name="cursor.member.nickname" :color="cursor.member.profileColor"
-                  :style="{ left: `${cursor.x}px`, top: `${cursor.y}px` }" />
+                  :style="{ transform: `translate(${cursor.x}px, ${cursor.y}px)` }" />
   </section>
 </template>
 
 <style scoped>
 .card-canvas { position: relative; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; --xy-background-color: transparent; }
 .empty-overlay { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-.canvas-cursor { position: absolute; z-index: 4; }
+.canvas-cursor { position: absolute; left: 0; top: 0; z-index: 4; }
+.canvas-cursor.remote-cursor { transition: transform 40ms linear; }
 .selecting :deep(.vue-flow__pane::before), .selecting :deep(.vue-flow__node) { cursor: none; }
 .travel-card {
   position: relative;
