@@ -144,7 +144,7 @@ function hasOtherSchedule(run, item) {
         </table>
       </div>
     </section>
-    <details v-if="quietCards.length" class="quiet">
+    <details v-if="complete.length && quietCards.length" class="quiet">
       <summary>조건이 없는 카드 {{ quietCards.length }}장</summary>
       <p v-for="card in quietCards" :key="card.cardId">
         “{{ card.nameDesc || '메모 없음' }}” <small>{{ card.placeName || '위치를 지정하지 않은 카드' }}</small>

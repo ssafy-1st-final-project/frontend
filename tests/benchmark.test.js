@@ -212,9 +212,31 @@ test('한쪽이 끝나지 않은 쌍은 집계에서 빼고 실행별 상태를 
   }
   const html = await renderToString(createSSRApp(Results, { run: base, comparison: candidate }))
   assert.match(html, /비교 가능 1\/2쌍/)
-  assert.match(html, /한쪽이 끝나지 않은 1쌍은 집계에서 뺐습니다/)
+  assert.match(html, /공통 회차 중 미완료 1쌍/)
   assert.match(html, /후보 v2: 완료 1, 실패 1 \/ 2/)
   assert.match(html, /모델 호출에 실패했어요/)
+})
+
+test('예시와 반복이 다른 두 실행은 공통 회차로 집계하고 한쪽에만 있는 행의 반대 칸을 비운다', async () => {
+  const base = { ...run, items: [row, { ...row, scenarioId: 'dev02' }] }
+  const other = { ...comparison, items: [...comparison.items, { ...comparison.items[0], repeat: 2 }] }
+  const html = await renderToString(createSSRApp(Results, { run: base, comparison: other }))
+  assert.match(html, /비교 가능 1\/1쌍/)
+  assert.match(html, /기준에만 1회 · 후보에만 1회/)
+  assert.doesNotMatch(html, /비교 불가|공통 회차 중 미완료/)
+  assert.deepEqual([...html.matchAll(/id="case-(dev\d+\/\d+)"/g)].map(match => match[1]),
+    ['dev01/1', 'dev01/2', 'dev02/1'])
+  const [, repeat, scenario] = html.split(/id="case-(?:dev01\/2|dev02\/1)"/)
+  assert.match(repeat, /기준에 해당 회차 없음.*후보.*집계 제외/s)
+  assert.match(scenario, /기준.*후보에 해당 회차 없음.*집계 제외/s)
+})
+
+test('공통 회차가 없으면 빈칸을 유지하고 비교 점수는 표시하지 않는다', async () => {
+  const other = { ...comparison, items: [{ ...comparison.items[0], scenarioId: 'dev03' }] }
+  const html = await renderToString(createSSRApp(Results, { run, comparison: other }))
+  assert.match(html, /공통 예시·회차 없음/)
+  assert.match(html, /후보에 해당 회차 없음.*기준에 해당 회차 없음/s)
+  assert.doesNotMatch(html, /비교 가능|결과 같음|class="figures"/)
 })
 
 test('단일 실행의 지표는 완료한 건만 집계했다고 안내하고 차이 열을 두지 않는다', async () => {
@@ -360,7 +382,7 @@ test('조건 충돌로 일정을 만들지 못한 항목의 정답과 추출값�
   const items = [{ ...row, detail, status: 'FAILED', reason: 'CONFLICT', metrics: { feasible: 0 } }]
   const html = await renderToString(createSSRApp(Detail, { runs: [run], items }))
   assert.match(html, /비교 제외.*정답 · 관덕정 · 방문 날짜 2일차.*추출 · 관덕정 · 방문 날짜 1일차/s)
-  assert.doesNotMatch(html, /개선|새 오류/)
+  assert.doesNotMatch(html, /개선|새 오류|조건이 없는 카드/)
 })
 
 test('중단된 18개 항목에서 완료 15건과 실패 1건만 실행으로 센다', async () => {

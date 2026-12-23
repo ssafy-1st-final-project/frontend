@@ -9,9 +9,29 @@ const CONTROLS = {
 
 // 같은 프롬프트를 서로 다른 모델로 실행할 때만 함께 바뀐 설정과 코드를 알려 주고 관측값을 비교합니다.
 const MODEL_COMPARISON_WARNINGS = new Set(['settingsHash', 'validatorHash', 'scorerHash', 'methodHash'])
+const scenarioOrder = new Intl.Collator('en', { numeric: true })
 
 export function itemKey(item) {
   return `${item.scenarioId}/${item.repeat}`
+}
+
+// 표에는 양쪽의 모든 회차를 놓고, 없는 쪽은 실제 미실행 기록과 구별해 null로 둡니다.
+function alignRows(runs) {
+  const rows = new Map()
+  for (const [i, run] of runs.entries()) {
+    for (const item of run.items) {
+      const key = itemKey(item)
+      if (!rows.has(key)) rows.set(key, [null, null])
+      const row = rows.get(key)
+      if (row[i]) return null
+      row[i] = item
+    }
+  }
+  return [...rows.values()].sort((a, b) => {
+    const left = a[0] ?? a[1]
+    const right = b[0] ?? b[1]
+    return scenarioOrder.compare(left.scenarioId, right.scenarioId) || left.repeat - right.repeat
+  })
 }
 
 // 닫힌 선택란에 현재 값을 표시하려면 해당 option이 필요합니다. 펼친 목록에서는 양쪽 선택을 숨깁니다.
@@ -31,6 +51,7 @@ export function compareRuns(base, candidate) {
   const reasons = new Set()
   const differences = []
   const pairs = []
+  const blocked = () => ({ reasons: [...reasons], pairs: [], differences, rows: [], commonCount: 0 })
   const runs = [base, candidate]
   const sameVersion = base.promptVersion === candidate.promptVersion
   const comparingModels = sameVersion && base.model !== candidate.model
@@ -46,7 +67,7 @@ export function compareRuns(base, candidate) {
   }
   if (runs.some(run => !run.model)) reasons.add('모델 기록 없음')
   else if (!sameVersion && base.model !== candidate.model) reasons.add('모델 다름')
-  if (reasons.size) return { reasons: [...reasons], pairs, differences }
+  if (reasons.size) return blocked()
   if (runs.some(run => run.items.some(item => item.status === 'COMPLETED' && item.model !== run.model))) {
     reasons.add('실행 모델 다름')
   }
@@ -64,16 +85,15 @@ export function compareRuns(base, candidate) {
     }
   }
 
-  const lookup = new Map(candidate.items.map(item => [itemKey(item), item]))
-  const unique = new Set(base.items.map(itemKey))
-  if (unique.size !== base.items.length || lookup.size !== candidate.items.length) reasons.add('중복된 예시·반복')
-  if (base.items.length !== candidate.items.length) reasons.add('예시 또는 반복 횟수 다름')
-  for (const left of base.items) {
-    const right = lookup.get(itemKey(left))
-    if (!right) {
-      reasons.add('예시 또는 반복 횟수 다름')
-      continue
-    }
+  const rows = alignRows(runs)
+  if (!rows) {
+    reasons.add('중복된 예시·반복')
+    return blocked()
+  }
+  let commonCount = 0
+  for (const [left, right] of rows) {
+    if (!left || !right) continue
+    commonCount++
     if (!left.inputHash || !right.inputHash || left.inputHash !== right.inputHash) reasons.add('입력 다름 또는 누락')
     if (!left.answerHash || !right.answerHash || left.answerHash !== right.answerHash) reasons.add('정답 다름 또는 누락')
     if ([left, right].every(item => item.status === 'COMPLETED')) {
@@ -83,8 +103,10 @@ export function compareRuns(base, candidate) {
       pairs.push([left, right])
     }
   }
-  if (!pairs.length) reasons.add('양쪽 모두 완료한 항목 없음')
-  return { reasons: [...reasons], pairs: reasons.size ? [] : pairs, differences }
+  if (reasons.size) return blocked()
+  if (!commonCount) reasons.add('공통 예시·회차 없음')
+  else if (!pairs.length) reasons.add('양쪽 모두 완료한 항목 없음')
+  return { reasons: [...reasons], pairs, differences, rows, commonCount }
 }
 
 function divide(numerator, denominator) {

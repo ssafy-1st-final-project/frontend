@@ -69,6 +69,60 @@ test('응답 순서에 상관없이 같은 예시 ID와 반복 번호를 연결�
   assert.deepEqual(pairs[1], [run.items[1], right.items[2]])
 })
 
+test('예시와 반복 횟수가 달라도 양쪽의 모든 회차를 정렬하고 공통 완료 쌍만 집계한다', () => {
+  const extraRepeat = { ...candidate.items[0], repeat: 10 }
+  const failed = { ...candidate.items[0], status: 'FAILED' }
+  const left = { ...run, items: run.items.toReversed() }
+  const right = { ...candidate, items: [extraRepeat, failed, candidate.items[1]] }
+  const rows = [
+    [run.items[0], null], [run.items[1], null],
+    [run.items[2], candidate.items[1]], [run.items[3], failed], [null, extraRepeat],
+  ]
+  for (const [a, b, expected] of [[left, right, rows], [right, left, rows.map(([x, y]) => [y, x])]]) {
+    const result = compareRuns(a, b)
+    assert.deepEqual(result.reasons, [])
+    assert.deepEqual(result.rows, expected)
+    assert.equal(result.commonCount, 2)
+    assert.deepEqual(result.pairs, [expected[2]])
+  }
+})
+
+test('같은 예시라도 공통 회차가 없으면 빈칸으로 표시하고 집계와 자동 연결에서 제외한다', () => {
+  const left = { ...run, items: [run.items[0]] }
+  const right = { ...candidate, items: [candidate.items[2]] }
+  const result = compareRuns(left, right)
+  assert.deepEqual(result.rows, [[left.items[0], null], [null, right.items[0]]])
+  assert.equal(result.commonCount, 0)
+  assert.deepEqual(result.pairs, [])
+  assert.ok(result.reasons.length)
+  assert.deepEqual(comparablePartners(left, [right]), [])
+  assert.equal(resolveAutoPair({ runId: right.runId, baseId: left.runId }, [left, right],
+    { selectedId: right.runId, comparisonId: '' }).status, 'drop')
+})
+
+test('공통 회차를 모두 실패하거나 중단했어도 기록과 빈칸을 구분한다', () => {
+  const failed = { ...candidate.items[1], status: 'FAILED' }
+  const stopped = { ...candidate.items[0], status: 'STOPPED' }
+  const result = compareRuns(run, { ...candidate, items: [stopped, failed] })
+  assert.equal(result.commonCount, 2)
+  assert.deepEqual(result.pairs, [])
+  assert.deepEqual(result.rows.map(([, right]) => right), [null, null, failed, stopped])
+  assert.ok(result.reasons.some(message => message.includes('완료한 항목 없음')))
+})
+
+test('일부만 겹쳐도 중복 회차나 공통 입력·정답 불일치를 무시하지 않는다', () => {
+  const common = candidate.items[0]
+  for (const [items, reason] of [
+    [[common, common], '중복'],
+    [[common, { ...candidate.items[1], inputHash: 'other' }], '입력'],
+    [[common, { ...candidate.items[1], answerHash: null }], '정답'],
+  ]) {
+    const result = compareRuns(run, { ...candidate, items })
+    assert.deepEqual(result.pairs, [])
+    assert.ok(result.reasons.some(message => message.includes(reason)), reason)
+  }
+})
+
 test('같은 버전의 재실행과 모델별 실행을 모두 예시·회차에 맞춰 비교한다', () => {
   for (const right of [rerun, otherModel]) {
     const { pairs, reasons, differences } = compareRuns(run, right)
@@ -104,7 +158,7 @@ test('같은 버전의 모델 비교에서도 필수 기록이 빠지거나 비�
     [{ solverHash: 'other' }, '솔버 설정'], [{ standardsHash: 'other' }, '채점 기준'],
     [changedItem({ model: run.model }), '실행 모델'], [changedItem({ promptHash: null }), '해시 누락'],
     [changedItem({ inputHash: 'other' }), '입력'], [changedItem({ answerHash: 'other' }), '정답'],
-    [changedItem({ repeat: 1 }), '중복'], [{ items: otherModel.items.slice(1) }, '반복 횟수'],
+    [changedItem({ repeat: 1 }), '중복'],
   ]
   for (const [fields, reason] of cases) {
     const result = compareRuns(run, { ...otherModel, ...fields })
@@ -113,7 +167,7 @@ test('같은 버전의 모델 비교에서도 필수 기록이 빠지거나 비�
   }
 })
 
-test('다른 버전은 출처·모델 설정·입력·정답·검증기·솔버·채점 기준과 반복 집합이 맞아야 비교한다', () => {
+test('다른 버전은 출처·모델 설정·입력·정답·검증기·솔버·채점 기준이 맞아야 비교한다', () => {
   const changed = (fields) => ({ ...candidate, ...fields })
   const alteredItem = fields => changed({ items: [{ ...candidate.items[0], ...fields }, ...candidate.items.slice(1)] })
   const cases = [
@@ -126,7 +180,6 @@ test('다른 버전은 출처·모델 설정·입력·정답·검증기·솔버�
     [changed({ settingsHash: 'different' }), '호출 설정'], [changed({ solverHash: 'other' }), '솔버'],
     [changed({ validatorHash: 'different' }), '검증기'], [changed({ standardsHash: 'different' }), '채점 기준'],
     [changed({ methodHash: null }), '평가 코드'], [changed({ scorerHash: 'different' }), '채점 코드'],
-    [changed({ items: candidate.items.slice(1) }), '반복 횟수'], [alteredItem({ scenarioId: 'dev03' }), '예시'],
     [alteredItem({ model: 'other' }), '실행 모델'], [alteredItem({ repeat: 1 }), '중복'],
     [alteredItem({ promptHash: 'different' }), '프롬프트 해시'],
     [alteredItem({ promptHash: null }), '프롬프트 해시 누락'],
@@ -241,7 +294,8 @@ test('추출 정오는 같고 일정 반영만 다르면 schedule로 구분하�
 
 test('같은 버전도 비교 대상으로 제안하고 자기 자신과 무료 점검은 제외한다', () => {
   const fixed = { ...candidate, runId: 'fixed', mode: 'FIXED' }
-  assert.deepEqual(comparablePartners(run, [run, otherModel, candidate, fixed, rerun]), [otherModel, candidate, rerun])
+  const subset = { ...otherModel, items: otherModel.items.slice(1) }
+  assert.deepEqual(comparablePartners(run, [run, subset, candidate, fixed, rerun]), [subset, candidate, rerun])
   assert.deepEqual(comparablePartners(null, [run, candidate]), [])
 })
 
@@ -265,9 +319,11 @@ test('새 실행이 끝나 기준과 비교할 수 있을 때만 기준을 유�
     assert.deepEqual(resolveAutoPair(next, [sameVersion, run], { selectedId: sameVersion.runId, comparisonId: '' }),
       { status: 'pair', ...next })
   }
-  // 첫 실행, 고정 응답, 프롬프트 해시나 반복 불일치는 새 실행만 보여 줍니다.
+  const subset = { ...candidate, items: candidate.items.slice(1) }
+  assert.deepEqual(resolveAutoPair(pick, [subset, run], fresh), { status: 'pair', ...pick })
+  // 첫 실행, 고정 응답, 프롬프트 해시 불일치는 새 실행만 보여 줍니다.
   assert.equal(resolveAutoPair({ runId: 'candidate', baseId: null }, [candidate, run], fresh).status, 'drop')
-  for (const changed of [{ mode: 'FIXED' }, { promptVersion: 1, promptHash: 'hash1' }, { items: candidate.items.slice(1) }]) {
+  for (const changed of [{ mode: 'FIXED' }, { promptVersion: 1, promptHash: 'hash1' }]) {
     assert.equal(resolveAutoPair(pick, [{ ...candidate, ...changed }, run], fresh).status, 'drop')
   }
 })

@@ -26,7 +26,18 @@ const pairs = computed(() => {
   if (!props.run.promptSource) return []
   return props.run.items.filter(item => item.status === 'COMPLETED').map(item => [item])
 })
-const excluded = computed(() => comparable.value ? props.run.items.length - pairs.value.length : 0)
+const exclusions = computed(() => {
+  if (!result.value?.rows.length) return []
+  const { commonCount, pairs } = result.value
+  const baseOnly = props.run.items.length - commonCount
+  const candidateOnly = props.comparison.items.length - commonCount
+  const incomplete = commonCount - pairs.length
+  return [
+    baseOnly && `기준에만 ${baseOnly}회`,
+    candidateOnly && `후보에만 ${candidateOnly}회`,
+    incomplete && `공통 회차 중 미완료 ${incomplete}쌍`,
+  ].filter(Boolean)
+})
 const reviewed = computed(() => pairs.value.some(pair => pair.some(item => item.detail?.reconstructed)))
 const detailPairs = computed(() => comparable.value
   ? pairs.value.filter(pair => pair.every(item => item.detail)) : [])
@@ -80,7 +91,7 @@ const statuses = computed(() => {
 // 같은 버전의 관측값은 프롬프트 변경 효과와 구분합니다.
 const comparisonLabel = computed(() => {
   const { run, comparison } = props
-  if (run.promptVersion !== comparison.promptVersion) return '모델·설정·입력·정답·채점 기준이 같습니다.'
+  if (run.promptVersion !== comparison.promptVersion) return '비교한 회차의 모델·설정·입력·정답·채점 기준이 같습니다.'
   if (run.model === comparison.model) return `같은 프롬프트 ${version(run)} · ${run.model} 재실행 결과`
   return `같은 프롬프트 ${version(run)} · 기준 ${run.model} → 후보 ${comparison.model}`
 })
@@ -96,7 +107,7 @@ const comparisonLabel = computed(() => {
       <template v-if="comparable">
         <div class="verdict-head">
           <p class="verdict-title">
-            <span aria-hidden="true">✓ </span>비교 가능 {{ pairs.length }}/{{ run.items.length }}쌍
+            <span aria-hidden="true">✓ </span>비교 가능 {{ pairs.length }}/{{ result.commonCount }}쌍
             <small>{{ comparisonLabel }}</small>
           </p>
           <button class="jump" type="button" @click="cases.focusCases()">예시별 결과 보기 ↓</button>
@@ -105,7 +116,7 @@ const comparisonLabel = computed(() => {
           <b>{{ result.differences.join('·') }}도 다릅니다.</b>
           결과 차이를 모델 변경만으로 설명하기 어렵습니다.
         </p>
-        <p v-if="excluded" class="excluded">한쪽이 끝나지 않은 {{ excluded }}쌍은 집계에서 뺐습니다.</p>
+        <p v-if="exclusions.length" class="excluded">집계 제외 · {{ exclusions.join(' · ') }}</p>
         <ul v-if="statuses.length" class="statuses">
           <li v-for="status in statuses" :key="status.key" :class="status.lane">{{ status.text }}</li>
         </ul>
@@ -131,7 +142,7 @@ const comparisonLabel = computed(() => {
         <ul v-if="statuses.length" class="statuses">
           <li v-for="status in statuses" :key="status.key" :class="status.lane">{{ status.text }}</li>
         </ul>
-        <p v-if="!waiting" class="next">각 실행의 상세는 아래에서 따로 열 수 있습니다. 집계하려면 같은 예시와 반복 횟수로 평가한 실제 모델 실행 두 건을 고르세요.</p>
+        <p v-if="!waiting" class="next">아래에서 각 회차의 상세를 열 수 있습니다. 집계하려면 같은 예시의 같은 회차를 완료한 실제 모델 실행 두 건을 고르세요.</p>
       </template>
     </div>
 
@@ -150,7 +161,7 @@ const comparisonLabel = computed(() => {
     <MetricTable v-if="!comparable && pairs.length" :runs="runs" :pairs="pairs" />
 
     <BenchmarkCases ref="cases" :key="comparable ? 'paired' : 'individual'"
-                    :runs="runs" :comparable="comparable" :titles="titles" />
+                    :runs="runs" :aligned-rows="result?.rows" :comparable="comparable" :titles="titles" />
   </div>
 </template>
 
