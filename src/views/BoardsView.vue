@@ -266,9 +266,29 @@ onBeforeUnmount(() => {
           class="board-open"
           :to="{ name: 'board-detail', params: { boardId: board.boardId } }"
         >
-          <div class="board-thumb dotted-canvas" aria-hidden="true"></div>
+          <div class="board-thumb dotted-canvas">
+            <span v-if="!board.previewCards?.length" class="preview-empty">아직 카드가 없어요</span>
+            <div v-else class="preview-stack" aria-label="최근 추가한 카드">
+              <div v-for="card in board.previewCards" :key="card.cardId" class="board-mini-card">
+                <img v-if="card.imageUrl" :src="card.imageUrl" :alt="card.category" loading="lazy" />
+                <span v-else>{{ card.category }}</span>
+              </div>
+            </div>
+          </div>
           <div class="board-info">
-            <h2>{{ board.title }}</h2>
+            <div class="board-summary-heading">
+              <h2>{{ board.title }}</h2>
+              <ul v-if="board.previewMembers?.length" class="preview-members" aria-label="참여자">
+                <li v-for="member in board.previewMembers" :key="member.memberId" :title="member.nickname"
+                    :style="{ backgroundColor: profileColor(member.profileColor) }">
+                  <span aria-hidden="true">{{ [...member.nickname][0] }}</span>
+                  <span class="visually-hidden">{{ member.nickname }}</span>
+                </li>
+                <li v-if="board.memberCount > board.previewMembers.length" class="extra-members">
+                  +{{ board.memberCount - board.previewMembers.length }}
+                </li>
+              </ul>
+            </div>
             <small
               >{{ board.startDate }} ~ {{ board.endDate }} ·
               {{ board.role === "CREATOR" ? "내가 만듦" : "참여 중" }} ·
@@ -369,6 +389,28 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.board-thumb { display: grid; align-items: center; overflow: hidden; padding: 20px; }
+.preview-empty { justify-self: center; color: var(--muted); font-size: 13px; }
+.preview-stack { display: flex; align-items: center; padding: 0 8px; }
+.board-mini-card {
+  flex: 0 1 68px; min-width: 0; height: 84px; padding: 5px 5px 15px;
+  border-radius: 4px; background: var(--paper); box-shadow: var(--shadow);
+  transform: translateY(-7px) rotate(-5deg);
+}
+.board-mini-card + .board-mini-card { margin-left: -12px; }
+.board-mini-card:nth-child(even) { transform: translateY(9px) rotate(4deg); }
+.board-mini-card img, .board-mini-card span { width: 100%; height: 100%; border-radius: 2px; object-fit: cover; }
+.board-mini-card span {
+  display: grid; place-items: center; background: #f6e6d6; color: var(--basalt); font-size: 10px;
+}
+.board-summary-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-members { display: flex; flex: none; list-style: none; padding: 0; margin: 0; }
+.preview-members li {
+  display: grid; place-items: center; min-width: 26px; height: 26px; margin-left: -3px;
+  padding-inline: 3px; border: 2px solid white; border-radius: 50%; color: white; font-size: 11px; font-weight: 750;
+}
+.preview-members .extra-members { background: var(--sky); color: var(--basalt); }
+
 .board-tile {
   position: relative;
 }
