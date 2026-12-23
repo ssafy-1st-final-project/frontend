@@ -40,10 +40,16 @@ export function promptVersionOptions({ promptVersions, productionVersion, candid
     })
 }
 
-// 서버도 선택한 제공자와 예상 금액을 다시 검사합니다.
-export function estimate({ estimates }, mode, scenarioCount, repeats) {
+// 이전 서버는 기본 모델 한 개의 단가만 제공합니다. 다른 모델에 기본 단가를 적용하지 않습니다.
+export function modelOptions(catalog) {
+  return catalog.models ?? [{ model: catalog.model, estimatedCost: catalog.estimates?.INTERPRET }]
+}
+
+export function estimate(catalog, mode, scenarioCount, repeats, model = catalog.model) {
   if (mode === 'FIXED') return 0
-  return Number((estimates.INTERPRET * scenarioCount * repeats).toFixed(8))
+  const price = modelOptions(catalog).find(option => option.model === model)?.estimatedCost
+  if (!Number.isFinite(price) || price <= 0) return NaN
+  return Number((price * scenarioCount * repeats).toFixed(8))
 }
 
 export function amount(value, unit) {

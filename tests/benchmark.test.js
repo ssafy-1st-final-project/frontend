@@ -5,7 +5,9 @@ import { after, test } from 'node:test'
 import { createServer } from 'vite'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
-import { estimate, initialRun, promptVersionOptions, ratio, runName, runSettings, traceLink } from '../src/utils/benchmark.js'
+import {
+  estimate, initialRun, modelOptions, promptVersionOptions, ratio, runName, runSettings, traceLink,
+} from '../src/utils/benchmark.js'
 
 const catalog = {
   scenarios: [{ id: 'dev01', title: '제주도' }],
@@ -69,11 +71,28 @@ test('고정 응답은 무료이고 실모델은 개발용 예시 수와 반복 
   assert.equal(estimate(usd, 'LIVE', 2, 3), 0.6)
 })
 
+test('실행 모델의 단가로 견적을 다시 계산하고 없는 모델에 기본 단가를 쓰지 않는다', () => {
+  const models = [
+    { model: 'gpt-6-luna', estimatedCost: 17 },
+    { model: 'gpt-4o-mini', estimatedCost: 22.5 },
+  ]
+  const gms = { ...catalog, model: 'gpt-6-luna', models }
+  assert.deepEqual(modelOptions(gms), models)
+  assert.equal(estimate(gms, 'LIVE', 3, 2), 102)
+  assert.equal(estimate(gms, 'LIVE', 3, 2, 'gpt-4o-mini'), 135)
+  assert.equal(estimate(gms, 'FIXED', 3, 2, 'gpt-4o-mini'), 0)
+  assert.ok(Number.isNaN(estimate(gms, 'LIVE', 1, 1, 'unknown')))
+  assert.ok(Number.isNaN(estimate({ ...gms, models: [] }, 'LIVE', 1, 1)))
+  assert.deepEqual(modelOptions(catalog), [{ model: 'test', estimatedCost: 22.5 }])
+  assert.ok(Number.isNaN(estimate(catalog, 'LIVE', 1, 1, 'gpt-4o-mini')))
+})
+
 test('실행 중에는 제출할 수 없고 고정 응답이 기본이다', async () => {
   const html = await renderToString(createSSRApp(Setup, { catalog, busy: true, submitting: false }))
   assert.match(html, /<input(?=[^>]+checked)(?=[^>]+value="FIXED")[^>]*>/)
   assert.match(html, /<button type="submit"[^>]*disabled/)
   assert.match(html, /무료 점검.*실제 모델/s)
+  assert.doesNotMatch(html, /id="benchmark-model"/)
 })
 
 test('실행에 들어간 예시와 반복 횟수를 되돌리고, 기준 실행과 다르면 같게 맞추는 버튼만 보여 준다', async () => {
@@ -346,7 +365,10 @@ test('목록·상세 조회는 GET만 사용하며 실행 시에만 CSRF를 발�
   await api.requestRuns()
   await api.requestRun('sample')
   assert.deepEqual(calls.map(item => item[1]), ['GET', 'GET', 'GET'])
-  const request = { requestId: 'same', mode: 'LIVE', promptVersion: 2, repeats: 2, scenarioIds: ['dev01'] }
+  const request = {
+    requestId: 'same', mode: 'LIVE', promptVersion: 2, model: 'gpt-4o-mini', estimatedCost: 45,
+    provider: 'GMS', repeats: 2, scenarioIds: ['dev01'],
+  }
   await api.startRun(request)
   assert.equal(calls[3][0], '/api/v1/auth/csrf')
   assert.deepEqual(calls[4], ['/api/v1/benchmarks/runs', 'POST', JSON.stringify(request)])

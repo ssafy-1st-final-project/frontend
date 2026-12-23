@@ -1,7 +1,7 @@
 <script setup>
 // 버전 한 개와 같은 횟수로 반복할 개발용 예시를 고르고, 실제 모델은 비용 확인과 동의 뒤에만 실행을 요청합니다.
 import { computed, ref, watch } from 'vue'
-import { amount, estimate, promptVersionOptions, runSettings, version } from '../../utils/benchmark'
+import { amount, estimate, modelOptions, promptVersionOptions, runSettings, version } from '../../utils/benchmark'
 
 const props = defineProps({
   catalog: { type: Object, required: true },
@@ -16,20 +16,26 @@ const emit = defineEmits(['start'])
 const mode = ref('FIXED')
 const scenarioIds = ref(props.catalog.scenarios.slice(0, 1).map(item => item.id))
 const promptVersion = ref(null)
+const model = ref(props.catalog.model)
 const repeats = ref(1)
 const confirmed = ref(false)
 
 const live = computed(() => mode.value === 'LIVE')
 const versions = computed(() => promptVersionOptions(props.catalog))
+const models = computed(() => modelOptions(props.catalog))
 const count = computed(() => scenarioIds.value.length * repeats.value)
 const allSelected = computed(() => scenarioIds.value.length === props.catalog.scenarios.length)
-const estimatedCost = computed(() => estimate(props.catalog, mode.value, scenarioIds.value.length, repeats.value))
-const unitCost = computed(() => props.catalog.estimates?.INTERPRET)
+const selected = computed(() => models.value.find(option => option.model === model.value))
+const estimatedCost = computed(() => estimate(
+  props.catalog, mode.value, scenarioIds.value.length, repeats.value, model.value,
+))
+const unitCost = computed(() => selected.value?.estimatedCost)
 const blocked = computed(() => {
   if (!scenarioIds.value.length) return '여행 예시를 하나 이상 고르세요.'
   if (!live.value) return ''
   if (!versions.value.length) return 'Langfuse에서 버전을 확인할 수 없습니다. 프롬프트 등록 상태를 확인한 뒤 새로고침하세요.'
   if (!props.catalog.liveEnabled) return '서버에서 유료 호출이 꺼져 있거나 제공자 키가 없어 실제 모델을 실행할 수 없습니다.'
+  if (!selected.value?.model) return '실행할 모델을 확인하세요.'
   if (!Number.isFinite(estimatedCost.value) || !Number.isFinite(props.catalog.remaining)) {
     return '비용을 확인할 수 없습니다. 새로고침하세요.'
   }
@@ -73,12 +79,12 @@ function applyReference() {
   repeats.value = referenceSettings.value.repeats
 }
 
-// 고정 응답에 실제 Langfuse 버전을 붙이지 않습니다.
+// 고정 응답에는 모델 이름과 Langfuse 버전을 보내지 않습니다.
 function submit() {
   if (!canSubmit.value) return
   emit('start', {
     mode: mode.value,
-    ...(live.value && { promptVersion: promptVersion.value }),
+    ...(live.value && { promptVersion: promptVersion.value, model: model.value }),
     repeats: repeats.value,
     provider: props.catalog.provider,
     estimatedCost: estimatedCost.value,
@@ -96,6 +102,7 @@ function seedFromReference() {
     repeats.value = 1
   }
   promptVersion.value = null
+  model.value = props.catalog.model
   confirmed.value = false
 }
 
@@ -104,7 +111,10 @@ watch([() => props.open, () => props.reference?.runId], ([open], [wasOpen, previ
   if (open && (!wasOpen || props.reference?.runId !== previousId)) seedFromReference()
 }, { immediate: true })
 
-watch([scenarioIds, repeats, mode, promptVersion, () => props.catalog], () => { confirmed.value = false })
+watch([scenarioIds, repeats, mode, promptVersion, model, () => props.catalog], () => { confirmed.value = false })
+watch(models, options => {
+  if (!options.some(option => option.model === model.value)) model.value = props.catalog.model
+})
 watch(versions, () => {
   if (!versions.value.some(item => item.id === promptVersion.value)) promptVersion.value = null
 })
@@ -130,21 +140,35 @@ watch(versions, () => {
             <input v-model="mode" type="radio" name="benchmark-mode" value="LIVE">
             <span>
               <b>실제 모델</b>
-              <small>고른 버전의 지시문으로 모델을 호출합니다. 비용이 듭니다.</small>
+              <small>선택한 모델을 호출하면 비용이 듭니다.</small>
             </span>
           </label>
         </div>
       </fieldset>
 
       <div v-if="live" class="group">
-        <label class="field-label" for="benchmark-version">프롬프트 버전</label>
-        <select id="benchmark-version" v-model="promptVersion" :disabled="!versions.length"
-                aria-describedby="benchmark-version-help">
-          <option :value="null">{{ versions.length ? '버전 고르기' : '확인된 버전 없음' }}</option>
-          <option v-for="item in versions" :key="item.id" :value="item.id">{{ item.label }}</option>
-        </select>
+        <div class="live-options">
+          <div class="group">
+            <label class="field-label" for="benchmark-model">모델</label>
+            <select id="benchmark-model" v-model="model" :disabled="models.length < 2"
+                    aria-describedby="benchmark-model-cost">
+              <option v-for="item in models" :key="item.model" :value="item.model">{{ item.model }}</option>
+            </select>
+          </div>
+          <div class="group">
+            <label class="field-label" for="benchmark-version">프롬프트 버전</label>
+            <select id="benchmark-version" v-model="promptVersion" :disabled="!versions.length"
+                    aria-describedby="benchmark-version-help">
+              <option :value="null">{{ versions.length ? '버전 고르기' : '버전 없음' }}</option>
+              <option v-for="item in versions" :key="item.id" :value="item.id">{{ item.label }}</option>
+            </select>
+          </div>
+        </div>
+        <p id="benchmark-model-cost" class="unit-price" aria-live="polite">
+          {{ catalog.provider }} · 건당 {{ amount(unitCost, catalog.unit) }}
+        </p>
         <p id="benchmark-version-help" class="hint">
-          {{ catalog.promptName }}의 번호입니다. ‘운영’은 서비스에 쓰는 버전, ‘후보’는 검토 중인 버전입니다. 표시가 없는 번호도 고를 수 있습니다.
+          {{ catalog.promptName }}에서 ‘운영’은 현재 서비스에 쓰는 버전이고 ‘후보’는 검토 중인 버전입니다.
         </p>
         <p v-if="sameVersionAsReference" class="hint" role="status">
           기준과 같은 v{{ promptVersion }}입니다. 같은 버전으로 실행한 결과도 비교할 수 있습니다.
@@ -177,7 +201,7 @@ watch(versions, () => {
           <option v-for="n in 10" :key="n" :value="n">{{ n }}회</option>
         </select>
       </div>
-      <p class="hint">같은 버전에서도 답이 달라지는지 보려면 2회 이상 실행하세요.</p>
+      <p class="hint">응답이 달라지는지 보려면 2회 이상 실행하세요.</p>
 
       <div v-if="referenceSettings" class="match" :class="{ matched: matchesReference }">
         <p v-if="matchesReference">
@@ -193,7 +217,7 @@ watch(versions, () => {
     <div class="cost" aria-live="polite">
       <template v-if="live">
         <dl>
-          <div><dt>제공자·모델</dt><dd>{{ catalog.provider }} {{ catalog.model }}</dd></div>
+          <div><dt>제공자·모델</dt><dd>{{ catalog.provider }} {{ model }}</dd></div>
           <div><dt>남은 예산</dt><dd>{{ amount(catalog.remaining, catalog.unit) }}</dd></div>
           <div class="total">
             <dt>예상 비용</dt>
@@ -222,6 +246,10 @@ watch(versions, () => {
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .fields { display: grid; gap: 14px; }
 .group { display: grid; gap: 6px; min-width: 0; }
+.live-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.live-options select { min-width: 0; font-size: 13px; }
+.unit-price { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (max-width: 360px) { .live-options { grid-template-columns: 1fr; } }
 legend, .field-label { padding: 0; font-size: 13px; font-weight: 800; }
 .group > legend { margin-bottom: 6px; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.45; }

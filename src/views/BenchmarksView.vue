@@ -8,7 +8,7 @@ import BrandMark from '../components/BrandMark.vue'
 import BenchmarkSetup from '../components/benchmark/BenchmarkSetup.vue'
 import BenchmarkResults from '../components/benchmark/BenchmarkResults.vue'
 import {
-  initialRun, isRunning, MODES, progress, runName, runScope, shortRunName, STATUS, version,
+  initialRun, isRunning, MODES, progress, runName, runScope, shortRunName, STATUS, version, versionAndModel,
 } from '../utils/benchmark'
 import { comparablePartners, resolveAutoPair } from '../utils/benchmarkComparison'
 import { loadAutoPair, saveAutoPair } from '../utils/benchmarkAutoPair'
@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="active" class="banner running" role="status">
       <p>
-        <b>{{ version(active) }} {{ MODES[active.mode] }} 실행 중</b>
+        <b>{{ active.mode === 'LIVE' ? versionAndModel(active) : version(active) }} {{ MODES[active.mode] }} 실행 중</b>
         {{ activeProgress.executed }}/{{ active.items.length }} 시작, 완료 {{ activeProgress.COMPLETED }}.
         끝날 때까지 새 실행을 시작할 수 없습니다.
       </p>
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
           <h2 id="setup-title" ref="setupHeading" tabindex="-1">새 평가 실행</h2>
           <button type="button" class="button quiet" @click="closeSetup">닫기</button>
         </div>
-        <p class="hint">한 번에 한 버전을 평가합니다. 운영 버전은 담당자가 Langfuse에서 직접 변경합니다.</p>
+        <p class="hint">모델과 버전은 이번 평가에만 적용됩니다.</p>
         <div v-if="catalogError" class="load-error">
           <p class="form-error" role="alert">실행 설정을 불러오지 못했습니다. {{ catalogError }}</p>
           <button type="button" class="button" @click="loadCatalog">설정 다시 불러오기</button>
@@ -447,7 +447,7 @@ h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
 .with-setup .compare-column { grid-column: 1; grid-row: 1; }
 .compare-column { display: grid; gap: 12px; min-width: 0; }
 .panel { min-width: 0; padding: 18px 20px; border-radius: 16px; background: var(--paper); overflow-wrap: anywhere; }
-.setup-panel { display: grid; gap: 12px; align-content: start; }
+.setup-panel { display: grid; gap: 12px; align-content: start; word-break: keep-all; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 h2 { font-size: 17px; font-weight: 800; }
 .hint { color: var(--muted); font-size: 13px; }
@@ -487,7 +487,7 @@ select {
   text-decoration: underline; text-underline-offset: 3px;
 }
 
-.empty { display: grid; gap: 8px; max-width: 68ch; padding: 20px 4px 8px; }
+.empty { display: grid; gap: 8px; max-width: 68ch; padding: 20px 4px 8px; word-break: keep-all; }
 
 @media (max-width: 1100px) {
   .workspace.with-setup { grid-template-columns: minmax(0, 1fr); }
