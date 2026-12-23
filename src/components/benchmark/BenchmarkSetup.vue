@@ -112,7 +112,7 @@ watch(versions, () => {
 
 <template>
   <form class="setup" @submit.prevent="submit">
-    <p class="lead">두 버전을 비교하려면 같은 예시와 반복 횟수로 각각 실행하세요.</p>
+    <p class="lead">비교할 두 실행의 예시와 반복 횟수를 맞추세요.</p>
     <fieldset class="fields" :disabled="busy">
       <legend class="visually-hidden">실행 설정</legend>
 
@@ -146,8 +146,8 @@ watch(versions, () => {
         <p id="benchmark-version-help" class="hint">
           {{ catalog.promptName }}의 번호입니다. ‘운영’은 서비스에 쓰는 버전, ‘후보’는 검토 중인 버전입니다. 표시가 없는 번호도 고를 수 있습니다.
         </p>
-        <p v-if="sameVersionAsReference" class="hint caution" role="status">
-          지금 고른 기준 실행과 같은 v{{ promptVersion }}입니다. 비교하려면 다른 번호를 고르세요.
+        <p v-if="sameVersionAsReference" class="hint" role="status">
+          기준과 같은 v{{ promptVersion }}입니다. 같은 버전으로 실행한 결과도 비교할 수 있습니다.
         </p>
       </div>
 
@@ -225,7 +225,6 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend, .field-label { padding: 0; font-size: 13px; font-weight: 800; }
 .group > legend { margin-bottom: 6px; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
-.hint.caution { color: var(--error); font-weight: 700; }
 input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--basalt); }
 select {
   width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px;

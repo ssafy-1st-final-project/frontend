@@ -2,10 +2,13 @@
 import { isRunning } from './benchmark.js'
 
 const CONTROLS = {
-  provider: '제공자', unit: '비용 단위', model: '모델', settingsHash: '호출 설정',
+  provider: '제공자', unit: '비용 단위', settingsHash: '호출 설정',
   validatorHash: '검증기', solverHash: '솔버 설정', scorerHash: '채점 코드', standardsHash: '채점 기준',
   methodHash: '평가 코드', promptName: '프롬프트 이름',
 }
+
+// 같은 프롬프트를 서로 다른 모델로 실행할 때만 함께 바뀐 설정과 코드를 알려 주고 관측값을 비교합니다.
+const MODEL_COMPARISON_WARNINGS = new Set(['settingsHash', 'validatorHash', 'scorerHash', 'methodHash'])
 
 export function itemKey(item) {
   return `${item.scenarioId}/${item.repeat}`
@@ -14,17 +17,27 @@ export function itemKey(item) {
 // 진행 중이거나 버전·비교 기준을 확인할 수 없는 이력에서 개선 폭을 계산하지 않습니다.
 export function compareRuns(base, candidate) {
   const reasons = new Set()
+  const differences = []
   const pairs = []
   const runs = [base, candidate]
-  if (base.runId === candidate.runId) reasons.add('같은 실행 ID')
+  const sameVersion = base.promptVersion === candidate.promptVersion
+  const comparingModels = sameVersion && base.model !== candidate.model
+  if (runs.some(run => !run.runId)) reasons.add('실행 ID 기록 없음')
+  else if (base.runId === candidate.runId) reasons.add('같은 실행 ID')
   if (runs.some(isRunning)) reasons.add('실행 중')
   if (runs.some(run => run.mode !== 'LIVE')) reasons.add('실제 모델 실행이 아님(고정 응답 또는 저장 응답 재생)')
   if (runs.some(run => !run.promptVersion)) reasons.add('버전 기록 없음')
-  else if (base.promptVersion === candidate.promptVersion) reasons.add('같은 버전')
   if (runs.some(run => run.promptSource !== 'LANGFUSE' || !run.promptHash)) {
     reasons.add('Langfuse 버전 확인 불가')
+  } else if (sameVersion && base.promptHash !== candidate.promptHash) {
+    reasons.add('같은 버전의 프롬프트 해시 다름')
   }
-  if (reasons.size) return { reasons: [...reasons], pairs: [] }
+  if (runs.some(run => !run.model)) reasons.add('모델 기록 없음')
+  else if (!sameVersion && base.model !== candidate.model) reasons.add('모델 다름')
+  if (reasons.size) return { reasons: [...reasons], pairs, differences }
+  if (runs.some(run => run.items.some(item => item.status === 'COMPLETED' && item.model !== run.model))) {
+    reasons.add('실행 모델 다름')
+  }
   if (runs.some(run => run.items.some(item => item.status === 'COMPLETED' && !item.promptHash))) {
     reasons.add('완료한 호출의 프롬프트 해시 누락')
   }
@@ -33,7 +46,10 @@ export function compareRuns(base, candidate) {
   }
   for (const [field, label] of Object.entries(CONTROLS)) {
     if (!base[field] || !candidate[field]) reasons.add(`${label} 기록 없음`)
-    else if (base[field] !== candidate[field]) reasons.add(`${label} 다름`)
+    else if (base[field] !== candidate[field]) {
+      if (comparingModels && MODEL_COMPARISON_WARNINGS.has(field)) differences.push(label)
+      else reasons.add(`${label} 다름`)
+    }
   }
 
   const lookup = new Map(candidate.items.map(item => [itemKey(item), item]))
@@ -49,16 +65,35 @@ export function compareRuns(base, candidate) {
     if (!left.inputHash || !right.inputHash || left.inputHash !== right.inputHash) reasons.add('입력 다름 또는 누락')
     if (!left.answerHash || !right.answerHash || left.answerHash !== right.answerHash) reasons.add('정답 다름 또는 누락')
     if ([left, right].every(item => item.status === 'COMPLETED')) {
-      if (left.model !== base.model || right.model !== candidate.model) reasons.add('실행 모델 다름')
+      if (Boolean(left.detail?.reconstructed) !== Boolean(right.detail?.reconstructed)) {
+        reasons.add('한쪽만 현재 기준으로 재채점됨')
+      }
       pairs.push([left, right])
     }
   }
   if (!pairs.length) reasons.add('양쪽 모두 완료한 항목 없음')
-  return { reasons: [...reasons], pairs: reasons.size ? [] : pairs }
+  return { reasons: [...reasons], pairs: reasons.size ? [] : pairs, differences }
 }
 
 function divide(numerator, denominator) {
   return denominator > 0 ? numerator / denominator : null
+}
+
+// 실현 가능한 조건 수는 여행과 정답으로 정해집니다. 두 실행의 분모가 다르면 같은 사례로 세지 않습니다.
+export function summarizeAchievable(pairs) {
+  const sample = pairs.filter(pair => pair.every(({ status, metrics }) => {
+    const possible = metrics?.achievable_conditions
+    const reflected = metrics?.achievable_reflected
+    return status === 'COMPLETED' && Number.isInteger(possible) && possible > 0
+      && possible === pair[0].metrics.achievable_conditions
+      && Number.isInteger(reflected) && reflected >= 0 && reflected <= possible
+  }))
+  const possible = sample.reduce((sum, pair) => sum + pair[0].metrics.achievable_conditions, 0)
+  return (pairs[0] ?? []).map((_, i) => {
+    const reflected = sample.reduce((sum, pair) => sum + pair[i].metrics.achievable_reflected, 0)
+    const reconstructed = sample.some(pair => pair[i].detail?.reconstructed)
+    return { measured: sample.length, reflected, possible, rate: divide(reflected, possible), reconstructed }
+  })
 }
 
 // 실행별 총비용·충돌 건수와 쌍으로 비교한 비용·조건 지표를 분리합니다.

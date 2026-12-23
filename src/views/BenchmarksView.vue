@@ -8,7 +8,7 @@ import BrandMark from '../components/BrandMark.vue'
 import BenchmarkSetup from '../components/benchmark/BenchmarkSetup.vue'
 import BenchmarkResults from '../components/benchmark/BenchmarkResults.vue'
 import {
-  initialRun, isRunning, MODES, progress, runName, runScope, runShortId, runTime, STATUS, version,
+  initialRun, isRunning, MODES, progress, runName, runScope, shortRunName, STATUS, version,
 } from '../utils/benchmark'
 import { comparablePartners, resolveAutoPair } from '../utils/benchmarkComparison'
 import { loadAutoPair, saveAutoPair } from '../utils/benchmarkAutoPair'
@@ -67,8 +67,9 @@ function identity(run) {
   return [MODES[run.mode] ?? run.mode, STATUS[run.status] ?? run.status, runScope(run)].filter(Boolean).join(', ')
 }
 
-function shortName(run) {
-  return [version(run), runTime(run), runShortId(run)].filter(Boolean).join(' · ')
+// 패널을 열면 선택 상자가 좁아져 실행 상태와 범위는 아래 설명에만 표시합니다.
+function optionLabel(run) {
+  return setupOpen.value ? shortRunName(run) : runName(run)
 }
 
 // 권한이 회수된 경우 이전 조회 정보도 화면에 두지 않습니다.
@@ -287,8 +288,8 @@ onBeforeUnmount(() => {
   <main class="compare-page">
     <div class="title-row">
       <div class="title">
-        <h1>프롬프트 버전 비교</h1>
-        <p class="lead">같은 여행 예시에서 두 버전이 메모의 조건을 어떻게 다르게 읽었고 일정이 어떻게 달라졌는지 봅니다.</p>
+        <h1>프롬프트 평가 결과 비교</h1>
+        <p class="lead">프롬프트나 모델에 따라 같은 메모의 해석과 일정이 어떻게 달라졌는지 확인하세요.</p>
       </div>
       <div class="title-actions">
         <p v-if="runs.length" class="reuse">저장된 실행은 다시 실행하지 않고 볼 수 있습니다.</p>
@@ -329,7 +330,7 @@ onBeforeUnmount(() => {
           <h2 id="setup-title" ref="setupHeading" tabindex="-1">새 평가 실행</h2>
           <button type="button" class="button quiet" @click="closeSetup">닫기</button>
         </div>
-        <p class="hint">한 번에 한 버전을 실행합니다. 운영 버전은 바뀌지 않으며, 교체는 비교를 마친 뒤 담당자가 Langfuse에서 합니다.</p>
+        <p class="hint">한 번에 한 버전을 평가합니다. 운영 버전은 담당자가 Langfuse에서 직접 변경합니다.</p>
         <div v-if="catalogError" class="load-error">
           <p class="form-error" role="alert">실행 설정을 불러오지 못했습니다. {{ catalogError }}</p>
           <button type="button" class="button" @click="loadCatalog">설정 다시 불러오기</button>
@@ -355,7 +356,7 @@ onBeforeUnmount(() => {
               <label for="pick-base"><span class="swatch" aria-hidden="true"></span>기준 <small>비교의 출발점으로 고른 기록</small></label>
               <select id="pick-base" v-model="selectedId" :title="selected ? runName(selected) : ''"
                       @change="comparisonId = ''; userPicked()">
-                <option v-for="run in runs" :key="run.runId" :value="run.runId">{{ runName(run) }}</option>
+                <option v-for="run in runs" :key="run.runId" :value="run.runId">{{ optionLabel(run) }}</option>
               </select>
               <p v-if="selected" class="identity">{{ identity(selected) }}</p>
             </div>
@@ -373,19 +374,19 @@ onBeforeUnmount(() => {
                       :title="comparison ? runName(comparison) : ''" @change="userPicked">
                 <option value="">고르지 않음</option>
                 <option v-for="run in runs.filter(item => item !== selected)" :key="run.runId" :value="run.runId">
-                  {{ runName(run) }}
+                  {{ optionLabel(run) }}
                 </option>
               </select>
               <p v-if="comparison" class="identity">{{ identity(comparison) }}</p>
               <div v-else-if="partners.length" class="partners">
                 <span>바로 비교할 수 있는 실행</span>
                 <button v-for="run in partners" :key="run.runId" type="button" class="chip" @click="pickPartner(run)">
-                  {{ shortName(run) }}
+                  {{ shortRunName(run) }}
                 </button>
               </div>
               <p v-else-if="selected" class="identity">
-                {{ selected.mode === 'LIVE' ? '이 실행과 바로 비교할 수 있는 실행이 없습니다. 다른 버전을 같은 예시·반복으로 실행하세요.'
-                  : `${MODES[selected.mode] ?? selected.mode} 결과는 버전 비교에 쓰지 않습니다.` }}
+                {{ selected.mode === 'LIVE' ? '바로 비교할 기록이 없습니다. 같은 예시와 반복 횟수로 한 번 더 실행하세요.'
+                  : `${MODES[selected.mode] ?? selected.mode} 결과는 성능 비교에 쓰지 않습니다.` }}
                 <button type="button" class="link" @click="openSetup">새 평가 실행</button>
               </p>
             </div>
@@ -399,7 +400,7 @@ onBeforeUnmount(() => {
           <div v-else-if="!historyError" class="empty">
             <h2>아직 실행 기록이 없습니다</h2>
             <p>‘새 평가 실행’에서 무료 점검을 먼저 실행해 결과 화면을 확인하세요.</p>
-            <p>버전을 비교하려면 실제 모델로 기준 버전과 후보 버전을 같은 예시·반복 횟수로 각각 실행한 뒤, 두 실행을 고릅니다.</p>
+            <p>실제 모델로 같은 예시를 같은 횟수만큼 평가한 실행 두 건을 고르세요. 프롬프트 버전이 같아도 비교할 수 있습니다.</p>
           </div>
         </section>
       </div>
@@ -408,7 +409,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 이 화면의 버전 구분 색입니다. 기준은 현무암 돌색, 후보는 제주 바다색이며 글자 라벨과 함께 씁니다. */
+/* 기준 실행은 현무암 돌색, 후보 실행은 제주 바다색이며 글자 라벨과 함께 씁니다. */
 .compare-page {
   --lane-base: #6b5a55;
   --lane-candidate: #1d5c86;

@@ -1,7 +1,7 @@
 <script setup>
-// 두 버전에서 결과가 달라진 조건을 카드 메모 원문과 함께 모아, 관측한 두 결과를 나란히 보여 줍니다.
+// 두 실행에서 결과가 달라진 조건을 카드 메모 원문과 함께 모아, 관측한 두 결과를 나란히 보여 줍니다.
 import { computed } from 'vue'
-import { version } from '../../utils/benchmark'
+import { versionAndModel } from '../../utils/benchmark'
 
 const props = defineProps({
   runs: { type: Array, required: true },
@@ -59,20 +59,20 @@ function openCase(change, repeat) {
       <summary>표시 읽는 법</summary>
       <ul>
         <li><b>개선</b>은 기준이 틀리고 후보가 맞힌 조건, <b>새 오류</b>는 기준이 맞히고 후보가 틀린 조건입니다. 기준과 후보를 바꾸면 서로 뒤바뀝니다.</li>
-        <li><b>일정 반영만 다름</b>은 두 버전의 추출 결과는 같지만 최종 일정이 그 조건을 지켰는지가 다른 조건입니다.</li>
-        <li><b>반복마다 달라짐</b>은 같은 버전 안에서 회차마다 결과가 달라진 조건입니다. 이런 조건이 있으면 두 버전의 차이도 회차에 따라 달라질 수 있습니다.</li>
+        <li><b>일정 반영만 다름</b>은 두 실행의 추출 결과는 같지만 최종 일정이 그 조건을 지켰는지가 다른 조건입니다.</li>
+        <li><b>반복마다 달라짐</b>은 같은 실행 안에서 회차마다 결과가 달라진 조건입니다. 이런 조건이 있으면 두 실행의 차이도 회차에 따라 달라질 수 있습니다.</li>
         <li>같은 예시의 같은 조건은 한 번만 셉니다. 회차마다 결과가 다르면 개선·새 오류로 따로 세지 않고 <b>반복마다 달라짐</b> 1건으로만 셉니다. 회차별 판정은 각 회차 상세에서 확인하세요.</li>
       </ul>
     </details>
     <p v-if="tally.varies" class="caution">
-      같은 버전에서도 회차마다 결과가 달라진 조건이 {{ tally.varies }}건 있습니다. 반복 횟수를 늘려 다시 확인하세요.
+      한 실행 안에서 회차마다 결과가 달라진 조건이 {{ tally.varies }}건 있습니다. 각 회차의 상세를 확인하세요.
     </p>
 
     <p v-if="!checked" class="empty">조건별 기록이 없는 실행이라 달라진 조건을 계산할 수 없습니다.</p>
     <p v-else-if="!changes.length" class="empty">
-      확인한 {{ checked }}쌍에서 두 버전의 조건 추출과 일정 반영 결과가 같습니다.
+      확인한 {{ checked }}쌍에서 두 실행의 조건 추출과 일정 반영 결과가 같습니다.
       <template v-if="visits.differ">방문 순서나 시각이 다른 {{ visits.differ }}쌍은 아래 예시별 결과에서 확인하세요.</template>
-      <template v-else>두 버전이 함께 놓친 조건은 아래 예시별 결과에서 확인하세요.</template>
+      <template v-else>두 실행에서 모두 놓친 조건은 아래 예시별 결과에서 확인하세요.</template>
     </p>
 
     <ul v-else class="ledger">
@@ -92,7 +92,7 @@ function openCase(change, repeat) {
           </p>
           <dl class="outcomes">
             <div v-for="(result, i) in change.row.results" :key="i" :class="i ? 'candidate' : 'base'">
-              <dt><span class="swatch" aria-hidden="true"></span>{{ i ? '후보' : '기준' }} {{ version(runs[i]) }}</dt>
+              <dt><span class="swatch" aria-hidden="true"></span>{{ i ? '후보' : '기준' }} {{ versionAndModel(runs[i]) }}</dt>
               <dd v-if="change.kind === 'varies' && result.varies">반복마다 다름</dd>
               <dd v-else>
                 <span :class="{ wrong: !result.correct }">
@@ -162,8 +162,8 @@ h3 { margin: 0; font-size: 19px; letter-spacing: -0.02em; }
 .condition { display: grid; gap: 1px; }
 .condition small { color: var(--muted); font-size: 12px; }
 .condition b { font-size: 15px; }
-.outcomes { display: grid; gap: 4px; margin: 0; font-size: 13px; }
-.outcomes div { display: grid; grid-template-columns: minmax(84px, auto) minmax(0, 1fr); gap: 10px; }
+.outcomes { display: grid; grid-template-columns: fit-content(52%) minmax(0, 1fr); gap: 4px 10px; margin: 0; font-size: 13px; }
+.outcomes div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 .outcomes dt { font-weight: 800; color: var(--lane-base, #6b5a55); }
 .outcomes .candidate dt { color: var(--lane-candidate, #1d5c86); }
 .outcomes dd { margin: 0; font-weight: 700; color: var(--basalt); }

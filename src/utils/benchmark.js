@@ -71,6 +71,10 @@ export function version(run) {
   return run.promptVersion ? `v${run.promptVersion}` : '버전 기록 없음'
 }
 
+export function versionAndModel(run) {
+  return [version(run), run.model].filter(Boolean).join(' · ')
+}
+
 // 실행에 들어간 예시 ID(첫 등장 순서)와 가장 큰 반복 번호를 돌려줍니다.
 export function runSettings(run) {
   const items = run?.items ?? []
@@ -95,9 +99,13 @@ export function runScope(run) {
   return scenarioIds.length && repeats ? `예시 ${scenarioIds.length}개×${repeats}회` : ''
 }
 
-// 좁은 선택 상자에서도 같은 버전의 실행을 구별하도록 버전·시각·ID를 앞에 둡니다.
+// 같은 버전·모델을 다시 실행한 경우에도 시각과 ID로 구분합니다.
+export function shortRunName(run) {
+  return [versionAndModel(run), runTime(run), runShortId(run)].filter(Boolean).join(' · ')
+}
+
 export function runName(run) {
-  return [version(run), runTime(run), runShortId(run), MODES[run.mode], STATUS[run.status], runScope(run)]
+  return [shortRunName(run), MODES[run.mode], STATUS[run.status], runScope(run)]
     .filter(Boolean).join(' · ')
 }
 
