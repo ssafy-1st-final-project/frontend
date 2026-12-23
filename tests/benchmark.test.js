@@ -74,17 +74,17 @@ test('고정 응답은 무료이고 실모델은 개발용 예시 수와 반복 
 test('실행 모델의 단가로 견적을 다시 계산하고 없는 모델에 기본 단가를 쓰지 않는다', () => {
   const models = [
     { model: 'gpt-6-luna', estimatedCost: 17 },
-    { model: 'gpt-4o-mini', estimatedCost: 22.5 },
+    { model: 'gpt-6.1-sol', estimatedCost: 340 },
   ]
   const gms = { ...catalog, model: 'gpt-6-luna', models }
   assert.deepEqual(modelOptions(gms), models)
   assert.equal(estimate(gms, 'LIVE', 3, 2), 102)
-  assert.equal(estimate(gms, 'LIVE', 3, 2, 'gpt-4o-mini'), 135)
-  assert.equal(estimate(gms, 'FIXED', 3, 2, 'gpt-4o-mini'), 0)
-  assert.ok(Number.isNaN(estimate(gms, 'LIVE', 1, 1, 'unknown')))
+  assert.equal(estimate(gms, 'LIVE', 3, 2, 'gpt-6.1-sol'), 2040)
+  assert.equal(estimate(gms, 'FIXED', 3, 2, 'gpt-6.1-sol'), 0)
+  assert.ok(Number.isNaN(estimate(gms, 'LIVE', 1, 1, 'gpt-4o-mini')))
   assert.ok(Number.isNaN(estimate({ ...gms, models: [] }, 'LIVE', 1, 1)))
   assert.deepEqual(modelOptions(catalog), [{ model: 'test', estimatedCost: 22.5 }])
-  assert.ok(Number.isNaN(estimate(catalog, 'LIVE', 1, 1, 'gpt-4o-mini')))
+  assert.ok(Number.isNaN(estimate(catalog, 'LIVE', 1, 1, 'gpt-6.1-sol')))
 })
 
 test('실행 중에는 제출할 수 없고 고정 응답이 기본이다', async () => {
@@ -382,7 +382,7 @@ test('목록·상세 조회는 GET만 사용하며 실행 시에만 CSRF를 발�
   await api.requestRun('sample')
   assert.deepEqual(calls.map(item => item[1]), ['GET', 'GET', 'GET'])
   const request = {
-    requestId: 'same', mode: 'LIVE', promptVersion: 2, model: 'gpt-4o-mini', estimatedCost: 45,
+    requestId: 'same', mode: 'LIVE', promptVersion: 2, model: 'gpt-6.1-sol', estimatedCost: 680,
     provider: 'GMS', repeats: 2, scenarioIds: ['dev01'],
   }
   await api.startRun(request)
